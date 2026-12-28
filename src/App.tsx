@@ -2588,11 +2588,26 @@ export default function App() {
 
       <NewNoteModal
         open={noteModalOpen}
+        folders={allFolders}
+        defaultFolderId={section === 'drive' ? currentFolderId : null}
         onClose={() => setNoteModalOpen(false)}
         onCreate={async (payload) => {
-          await createNote({ ...payload, folderId: section === 'drive' ? currentFolderId : null });
+          const targetFolderId =
+            payload.folderId !== undefined
+              ? payload.folderId
+              : section === 'drive'
+              ? currentFolderId
+              : null;
+          await createNote({
+            ...payload,
+            folderId: targetFolderId,
+          });
           await refreshOverview();
-          showToast('Nota preservada na sua nuvem.');
+          showToast(
+            payload.tags?.includes('link')
+              ? 'Link salvo e preservado na sua nuvem.'
+              : 'Nota preservada na sua nuvem.'
+          );
         }}
       />
 

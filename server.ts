@@ -1406,6 +1406,15 @@ async function startServer(): Promise<void> {
       const format = req.body?.format === 'md' ? 'md' : 'txt';
       const content = String(req.body?.content || '');
       const folderId = req.body?.folderId ? String(req.body.folderId) : null;
+      const starred = Boolean(req.body?.starred);
+      const rawTags: unknown[] = Array.isArray(req.body?.tags) ? req.body.tags : [];
+      const tags = Array.from(
+        new Set(
+          rawTags
+            .map((t) => String(t || '').trim().replace(/^#+/, '').slice(0, 28))
+            .filter(Boolean)
+        )
+      ).slice(0, 12);
 
       if (folderId && !db.folders.some((f) => f.id === folderId && f.ownerId === user.id)) {
         res.status(404).json({ ok: false, error: 'Pasta não encontrada.' });
@@ -1420,6 +1429,8 @@ async function startServer(): Promise<void> {
         name: cleanName,
         mimeType: mime,
         bytes,
+        tags,
+        starred,
         description: String(req.body?.description || 'Nota criada na Pappo Cloud').slice(0, 260),
       });
       saveDatabase();

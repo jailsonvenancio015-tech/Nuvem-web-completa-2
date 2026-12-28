@@ -237,6 +237,8 @@ export async function createNote(payload: {
   content: string;
   folderId: string | null;
   description?: string;
+  tags?: string[];
+  starred?: boolean;
 }) {
   const data = await apiJson<{ ok: true; file: CloudFile }>('/api/cloud/notes', {
     method: 'POST',
