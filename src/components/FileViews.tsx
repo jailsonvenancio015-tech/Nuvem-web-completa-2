@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronRight,
+  Copy,
   Download,
   FileArchive,
   FileAudio,
@@ -35,7 +36,7 @@ import {
   formatRelativePtBr,
   stripExtension,
 } from '../utils/cloudUtils';
-import { fetchFileBlob } from '../services/cloudApi';
+import { fetchFileBlob, prefetchFileBlob } from '../services/cloudApi';
 import { FolderGlyph } from './FolderIcon';
 
 // Shared in-memory thumbnail URL cache + in-flight deduplication so scrolling/switching view modes is instantaneous
@@ -164,6 +165,7 @@ interface FileViewsProps {
   onMoveFolder: (folder: CloudFolder) => void;
   onMoveFile: (file: CloudFile) => void;
   onRenameFile: (file: CloudFile) => void;
+  onDuplicateFile?: (file: CloudFile) => void;
   onTrashFolder: (folder: CloudFolder) => void;
   onTrashFile: (file: CloudFile) => void;
   onRestoreFolder: (folder: CloudFolder) => void;
@@ -173,7 +175,7 @@ interface FileViewsProps {
   onDropFileOnFolder: (fileId: string, folderId: string) => void;
 }
 
-export const FileViews: React.FC<FileViewsProps> = ({
+const FileViewsInner: React.FC<FileViewsProps> = ({
   viewMode,
   folders,
   allFolders,
@@ -204,6 +206,7 @@ export const FileViews: React.FC<FileViewsProps> = ({
   onMoveFolder,
   onMoveFile,
   onRenameFile,
+  onDuplicateFile,
   onTrashFolder,
   onTrashFile,
   onRestoreFolder,
@@ -393,6 +396,9 @@ export const FileViews: React.FC<FileViewsProps> = ({
                 <MenuBtn icon={Download} label="Baixar original" onClick={() => { setOpenMenu(null); onDownloadFile(file); }} />
                 <MenuBtn icon={Star} label={file.starred ? 'Remover favorito' : 'Favoritar'} onClick={() => { setOpenMenu(null); onToggleStarFile(file); }} />
                 <MenuBtn icon={Pencil} label="Renomear" onClick={() => { setOpenMenu(null); onRenameFile(file); }} />
+                {onDuplicateFile && (
+                  <MenuBtn icon={Copy} label="Duplicar arquivo" onClick={() => { setOpenMenu(null); onDuplicateFile(file); }} />
+                )}
                 <MenuBtn icon={FolderInput} label="Mover para pasta" onClick={() => { setOpenMenu(null); onMoveFile(file); }} />
                 <div className="my-1 h-px" style={{ backgroundColor: 'var(--border-color)' }} />
                 <MenuBtn icon={Trash2} label="Mover para lixeira" danger onClick={() => { setOpenMenu(null); onTrashFile(file); }} />
@@ -490,6 +496,7 @@ export const FileViews: React.FC<FileViewsProps> = ({
                       key={file.id}
                       type="button"
                       data-file-id={file.id}
+                      onMouseEnter={() => prefetchFileBlob(file.id)}
                       onClick={() => onOpenFile(file)}
                       onAuxClick={(e) => {
                         if (e.button === 1) {
@@ -645,6 +652,7 @@ export const FileViews: React.FC<FileViewsProps> = ({
               <div
                 key={file.id}
                 data-file-id={file.id}
+                onMouseEnter={() => prefetchFileBlob(file.id)}
                 draggable={!isTrash}
                 onDragStart={(e) => handleDragStartFile(e, file)}
                 onAuxClick={(e) => {
@@ -793,6 +801,7 @@ export const FileViews: React.FC<FileViewsProps> = ({
               <div
                 key={file.id}
                 data-file-id={file.id}
+                onMouseEnter={() => prefetchFileBlob(file.id)}
                 onAuxClick={(e) => {
                   if (e.button === 1) {
                     e.preventDefault();
@@ -974,6 +983,7 @@ export const FileViews: React.FC<FileViewsProps> = ({
                 <div
                   key={file.id}
                   data-file-id={file.id}
+                  onMouseEnter={() => prefetchFileBlob(file.id)}
                   draggable={!isTrash}
                   onDragStart={(e) => handleDragStartFile(e, file)}
                   onAuxClick={(e) => {
@@ -1077,6 +1087,8 @@ export const FileViews: React.FC<FileViewsProps> = ({
     </div>
   );
 };
+
+export const FileViews = React.memo(FileViewsInner);
 
 const MenuBtn: React.FC<{
   icon: React.ComponentType<{ size?: number }>;

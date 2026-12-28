@@ -253,6 +253,7 @@ export async function updateFileContent(id: string, content: string) {
       body: JSON.stringify({ content }),
     }
   );
+  invalidateFileBlobCache(id);
   return data.file;
 }
 
@@ -283,10 +284,12 @@ export async function duplicateFile(id: string) {
 }
 
 export async function deleteFilePermanent(id: string) {
+  invalidateFileBlobCache(id);
   return apiJson(`/api/cloud/files/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export async function emptyTrash() {
+  blobCache.clear();
   return apiJson<{ ok: true; deletedFiles: number }>('/api/cloud/trash/empty', { method: 'POST' });
 }
 
@@ -322,19 +325,71 @@ export async function fetchFileIntegrity(id: string): Promise<FileIntegrityInfo>
   return data.integrity;
 }
 
-export async function fetchFileBlob(id: string, download = false): Promise<Blob> {
-  const headers = buildHeaders();
-  const res = await fetch(
-    `/api/cloud/files/${encodeURIComponent(id)}/raw${download ? '?download=1' : ''}`,
-    {
-      headers,
-      credentials: 'include',
-    }
-  );
-  if (!res.ok) {
-    throw new Error('Não foi possível abrir o arquivo.');
+const MAX_BLOB_CACHE = 24;
+const blobCache = new Map<string, Blob>();
+const inFlightBlobs = new Map<string, Promise<Blob>>();
+
+export function invalidateFileBlobCache(id: string): void {
+  blobCache.delete(id);
+  inFlightBlobs.delete(id);
+}
+
+function storeCachedBlob(id: string, blob: Blob): void {
+  // Keep memory footprint bounded (~<= 24 items, skip huge videos/archives > 8 MB)
+  if (blob.size > 8 * 1024 * 1024) return;
+  if (blobCache.has(id)) {
+    blobCache.delete(id);
+  } else if (blobCache.size >= MAX_BLOB_CACHE) {
+    const oldestKey = blobCache.keys().next().value;
+    if (oldestKey) blobCache.delete(oldestKey);
   }
-  return res.blob();
+  blobCache.set(id, blob);
+}
+
+export async function fetchFileBlob(id: string, download = false): Promise<Blob> {
+  if (!download) {
+    const cached = blobCache.get(id);
+    if (cached) {
+      // Refresh LRU position
+      blobCache.delete(id);
+      blobCache.set(id, cached);
+      return cached;
+    }
+    const pending = inFlightBlobs.get(id);
+    if (pending) return pending;
+  }
+
+  const req = (async () => {
+    const headers = buildHeaders();
+    const res = await fetch(
+      `/api/cloud/files/${encodeURIComponent(id)}/raw${download ? '?download=1' : ''}`,
+      {
+        headers,
+        credentials: 'include',
+      }
+    );
+    if (!res.ok) {
+      throw new Error('Não foi possível abrir o arquivo.');
+    }
+    const blob = await res.blob();
+    if (!download) {
+      storeCachedBlob(id, blob);
+    }
+    return blob;
+  })();
+
+  if (!download) {
+    inFlightBlobs.set(id, req);
+    req.finally(() => inFlightBlobs.delete(id));
+  }
+  return req;
+}
+
+export function prefetchFileBlob(id: string): void {
+  if (blobCache.has(id) || inFlightBlobs.has(id)) return;
+  void fetchFileBlob(id, false).catch(() => {
+    // Best-effort prefetch; errors surface if the user explicitly opens the file
+  });
 }
 
 export async function downloadOwnerFile(file: CloudFile): Promise<void> {

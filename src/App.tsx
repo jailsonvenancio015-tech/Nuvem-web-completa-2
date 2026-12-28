@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowDownUp,
   ArrowLeft,
+  ArrowUp,
   CheckSquare,
   ChevronDown,
   ChevronRight,
@@ -71,6 +72,7 @@ import {
   deleteFolderPermanent,
   deleteShareLink,
   downloadOwnerFile,
+  duplicateFile,
   emptyTrash,
   enterDemoAccount,
   fetchMe,
@@ -159,6 +161,8 @@ export default function App() {
   const [sortField, setSortField] = useState<CloudSortField>('updatedAt');
   const [sortDirection, setSortDirection] = useState<CloudSortDirection>('desc');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'folders' | CloudFileCategory>('all');
 
   const [selectedFolderIds, setSelectedFolderIds] = useState<Set<string>>(new Set());
@@ -601,8 +605,14 @@ export default function App() {
     [allFolders, currentFolderId]
   );
 
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 420);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const visibleData = useMemo(() => {
-    const q = searchQuery.trim();
+    const q = deferredSearchQuery.trim();
     let folders: CloudFolder[] = [];
     let files: CloudFile[] = [];
 
@@ -661,7 +671,7 @@ export default function App() {
           });
 
     return { folders: sortedFolders, files: sortedFiles };
-  }, [allFolders, allFiles, section, currentFolderId, searchQuery, categoryFilter, sortField, sortDirection]);
+  }, [allFolders, allFiles, section, currentFolderId, deferredSearchQuery, categoryFilter, sortField, sortDirection]);
 
   const handleExportCatalog = useCallback(() => {
     if (!user) return;
@@ -1086,6 +1096,20 @@ export default function App() {
           label: 'Renomear',
           icon: Pencil,
           onSelect: () => setRenameTarget({ type: 'file', item: file }),
+        },
+        {
+          id: 'fil-duplicate',
+          label: 'Duplicar arquivo',
+          icon: Copy,
+          onSelect: async () => {
+            try {
+              const copy = await duplicateFile(file.id);
+              await refreshOverview();
+              showToast(`Cópia “${copy.name}” criada.`);
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : 'Erro ao duplicar arquivo.');
+            }
+          },
         },
         {
           id: 'fil-move',
@@ -1958,6 +1982,15 @@ export default function App() {
                     })
                   }
                   onRenameFile={(file) => setRenameTarget({ type: 'file', item: file })}
+                  onDuplicateFile={async (file) => {
+                    try {
+                      const copy = await duplicateFile(file.id);
+                      await refreshOverview();
+                      showToast(`Cópia “${copy.name}” criada.`);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : 'Erro ao duplicar arquivo.');
+                    }
+                  }}
                   onTrashFolder={async (folder) => {
                     await updateFolder(folder.id, { trashed: true });
                     await refreshOverview();
@@ -2565,6 +2598,8 @@ export default function App() {
 
       <FilePreviewModal
         file={previewFile}
+        siblingFiles={visibleData.files}
+        onNavigateFile={(next) => setPreviewFile(next)}
         onClose={() => setPreviewFile(null)}
         onShare={(f) => {
           setPreviewFile(null);
@@ -2677,6 +2712,18 @@ export default function App() {
         items={contextMenuItems}
         onClose={() => setContextMenu((prev) => ({ ...prev, open: false }))}
       />
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: prefs.reducedMotion ? 'auto' : 'smooth' })}
+          aria-label="Voltar ao topo"
+          title="Voltar ao topo"
+          className="fixed right-4 bottom-24 md:bottom-8 z-30 w-10 h-10 rounded-full floating-bubble flex items-center justify-center transition-transform active:scale-95 hover:border-[var(--border-strong)] cursor-pointer"
+          style={{ color: 'var(--text-primary)' }}
+        >
+          <ArrowUp size={17} />
+        </button>
+      )}
       <OfflineIndicator />
     </div>
   );

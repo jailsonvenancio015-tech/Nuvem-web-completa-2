@@ -1,7 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
   Download,
   FileArchive,
   FileCode2,
@@ -27,12 +30,15 @@ import {
   downloadOwnerFile,
   fetchFileBlob,
   fetchFileIntegrity,
+  prefetchFileBlob,
   updateFileContent,
   type FileIntegrityInfo,
 } from '../services/cloudApi';
 
 interface FilePreviewModalProps {
   file: CloudFile | null;
+  siblingFiles?: CloudFile[];
+  onNavigateFile?: (file: CloudFile) => void;
   onClose: () => void;
   onShare: (file: CloudFile) => void;
   onToggleStar: (file: CloudFile) => void;
@@ -41,6 +47,8 @@ interface FilePreviewModalProps {
 
 export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   file,
+  siblingFiles = [],
+  onNavigateFile,
   onClose,
   onShare,
   onToggleStar,
@@ -60,10 +68,30 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
   const [integrityError, setIntegrityError] = useState<string | null>(null);
   const [checkingIntegrity, setCheckingIntegrity] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [copiedText, setCopiedText] = useState(false);
+  const [copiedHash, setCopiedHash] = useState(false);
   const imageStageRef = useRef<HTMLDivElement | null>(null);
 
   const isEditableText =
     file && (file.category === 'text' || file.category === 'code');
+
+  const currentIndex = useMemo(
+    () => (file ? siblingFiles.findIndex((f) => f.id === file.id) : -1),
+    [file, siblingFiles]
+  );
+  const prevFile = currentIndex > 0 ? siblingFiles[currentIndex - 1] : null;
+  const nextFile =
+    currentIndex >= 0 && currentIndex < siblingFiles.length - 1
+      ? siblingFiles[currentIndex + 1]
+      : null;
+  const canNavigate = Boolean(onNavigateFile && siblingFiles.length > 1 && currentIndex >= 0);
+
+  const textStats = useMemo(() => {
+    if (!isEditableText) return null;
+    const lines = textContent ? textContent.split(/\r?\n/).length : 0;
+    const words = textContent.trim() ? textContent.trim().split(/\s+/).length : 0;
+    return { lines, words, chars: textContent.length };
+  }, [isEditableText, textContent]);
 
   useEffect(() => {
     if (!file) return;
@@ -112,14 +140,59 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
     };
   }, [file?.id]);
 
+  // Prefetch adjacent files in the background so arrow navigation feels instantaneous
+  useEffect(() => {
+    if (!file) return;
+    if (prevFile) prefetchFileBlob(prevFile.id);
+    if (nextFile) prefetchFileBlob(nextFile.id);
+  }, [file, prevFile, nextFile]);
+
+  const handleSaveText = useCallback(async () => {
+    if (!file || !isEditableText || textContent === initialText) return;
+    setSavingText(true);
+    setSaveError(null);
+    try {
+      const updated = await updateFileContent(file.id, textContent);
+      setInitialText(textContent);
+      onFileUpdated(updated);
+      setSavedFlag(true);
+      setTimeout(() => setSavedFlag(false), 2000);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'Não foi possível salvar as alterações.'
+      );
+    } finally {
+      setSavingText(false);
+    }
+  }, [file, isEditableText, textContent, initialText, onFileUpdated]);
+
   useEffect(() => {
     if (!file) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && isEditableText) {
+        e.preventDefault();
+        void handleSaveText();
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'INPUT' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft' && prevFile && onNavigateFile) {
+        e.preventDefault();
+        onNavigateFile(prevFile);
+      } else if (e.key === 'ArrowRight' && nextFile && onNavigateFile) {
+        e.preventDefault();
+        onNavigateFile(nextFile);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [file, onClose]);
+  }, [file, onClose, isEditableText, handleSaveText, prevFile, nextFile, onNavigateFile]);
 
   useEffect(() => {
     const el = imageStageRef.current;
@@ -155,24 +228,23 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
     }
   };
 
-  const handleSaveText = async () => {
-    if (!isEditableText) return;
-    setSavingText(true);
-    setSaveError(null);
+  const handleCopyText = async () => {
     try {
-      const updated = await updateFileContent(file.id, textContent);
-      setInitialText(textContent);
-      onFileUpdated(updated);
-      setSavedFlag(true);
-      setTimeout(() => setSavedFlag(false), 2000);
-    } catch (err) {
-      setSaveError(
-        err instanceof Error && err.message.trim()
-          ? err.message
-          : 'Não foi possível salvar as alterações.'
-      );
-    } finally {
-      setSavingText(false);
+      await navigator.clipboard.writeText(textContent);
+      setCopiedText(true);
+      setTimeout(() => setCopiedText(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted environments
+    }
+  };
+
+  const handleCopyHash = async (hash: string) => {
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopiedHash(true);
+      setTimeout(() => setCopiedHash(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted environments
     }
   };
 
@@ -201,6 +273,7 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
           <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-semibold truncate">{file.name}</h2>
             <p className="text-[11px] text-slate-300 truncate tabular-nums">
+              {canNavigate ? `${currentIndex + 1} / ${siblingFiles.length} · ` : ''}
               {CATEGORY_LABELS[file.category]} · {formatBytes(file.sizeBytes)} · Preservado
             </p>
           </div>
@@ -267,7 +340,29 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
 
       {/* Main Content + Optional Details Drawer */}
       <div className="flex-1 flex overflow-hidden relative">
-        <div className="flex-1 flex items-center justify-center overflow-auto p-4 sm:p-6">
+        <div className="flex-1 flex items-center justify-center overflow-auto p-4 sm:p-6 relative">
+          {canNavigate && prevFile && (
+            <button
+              type="button"
+              onClick={() => onNavigateFile?.(prevFile)}
+              aria-label={`Arquivo anterior: ${prevFile.name}`}
+              title={`Anterior: ${prevFile.name} (←)`}
+              className="fixed sm:absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 backdrop-blur-md text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+            >
+              <ChevronLeft size={20} />
+            </button>
+          )}
+          {canNavigate && nextFile && (
+            <button
+              type="button"
+              onClick={() => onNavigateFile?.(nextFile)}
+              aria-label={`Próximo arquivo: ${nextFile.name}`}
+              title={`Próximo: ${nextFile.name} (→)`}
+              className="fixed sm:absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 backdrop-blur-md text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+            >
+              <ChevronRight size={20} />
+            </button>
+          )}
           {loading ? (
             <div className="flex flex-col items-center gap-3 text-slate-300">
               <Loader2 size={28} className="animate-spin" />
@@ -348,14 +443,28 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
             />
           ) : isEditableText ? (
             <div className="w-full max-w-4xl h-full flex flex-col rounded-2xl overflow-hidden bg-slate-900 border border-white/10">
-              <div className="px-4 py-2.5 flex items-center justify-between border-b border-white/10 text-xs text-slate-300">
-                <span className="flex items-center gap-2">
-                  {file.category === 'code' ? <FileCode2 size={14} /> : <FileText size={14} />}
-                  {file.extension ? `.${file.extension.toUpperCase()}` : 'TEXTO'} · Editável
+              <div className="px-4 py-2 flex items-center justify-between gap-2 border-b border-white/10 text-xs text-slate-300">
+                <span className="flex items-center gap-2 min-w-0 truncate">
+                  {file.category === 'code' ? <FileCode2 size={14} className="shrink-0" /> : <FileText size={14} className="shrink-0" />}
+                  <span className="truncate">
+                    {file.extension ? `.${file.extension.toUpperCase()}` : 'TEXTO'} · Editável (Ctrl+S)
+                  </span>
                 </span>
-                <span className="font-mono tabular-nums">
-                  {textContent.length.toLocaleString('pt-BR')} caracteres
-                </span>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  {textStats && (
+                    <span className="hidden sm:inline font-mono tabular-nums text-[11px] text-slate-400">
+                      {textStats.lines} l · {textStats.words} pal · {textStats.chars.toLocaleString('pt-BR')} car
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText()}
+                    className="h-7 px-2.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    {copiedText ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                    <span>{copiedText ? 'Copiado' : 'Copiar'}</span>
+                  </button>
+                </div>
               </div>
               {saveError && (
                 <div
@@ -472,7 +581,17 @@ export const FilePreviewModal: React.FC<FilePreviewModalProps> = ({
                     <dd className="font-mono text-emerald-400">{integrity.checksumFnv1a}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-400">SHA-256</dt>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-slate-400">SHA-256</dt>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyHash(integrity.sha256)}
+                        className="text-[10px] font-medium text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedHash ? <Check size={10} /> : <Copy size={10} />}
+                        <span>{copiedHash ? 'Copiado' : 'Copiar'}</span>
+                      </button>
+                    </div>
                     <dd className="font-mono text-[10px] text-slate-300 break-all mt-0.5">
                       {integrity.sha256}
                     </dd>
