@@ -1,0 +1,6 @@
+{
+  "name": "Nuvem Código",
+  "description": "Plataforma de nuvem permanente com leitura fluida de arquivos transformados em código real, criptografia de ponta a ponta (AES-256-GCM), backup automático, compartilhamento modular e PWA instalável.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
