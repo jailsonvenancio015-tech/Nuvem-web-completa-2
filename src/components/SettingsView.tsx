@@ -5,9 +5,11 @@ import {
   Database,
   Download,
   Eye,
+  FileImage,
   FileSpreadsheet,
+  Folder,
+  Gauge,
   Keyboard,
-  LayoutGrid,
   Link2,
   LogOut,
   Monitor,
@@ -15,17 +17,24 @@ import {
   Palette,
   RotateCcw,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
+  Sparkles,
+  Star,
   Sun,
   Trash2,
   User,
 } from 'lucide-react';
 import type {
   CloudUserAccount,
+  CornerStyle,
+  FileThumbRatio,
   FolderCardStyle,
+  FolderSize,
   FontChoice,
   ShareAccessLevel,
   SharePageStyle,
+  SurfaceStyle,
   ThemeMode,
   UiDensity,
   UserPreferences,
@@ -34,14 +43,17 @@ import {
   ACCENT_PRESETS,
   contrastTextForHex,
   DEFAULT_PREFERENCES,
+  PLATFORM_THEME_PRESETS,
   SHARE_DURATION_PRESETS,
   SHARE_STYLE_OPTIONS,
   VIEW_MODE_OPTIONS,
 } from '../utils/cloudUtils';
 import { updateProfile } from '../services/cloudApi';
+import { FolderGlyph } from './FolderIcon';
 import { PWAInstallPanel } from './PWAInstallPanel';
 
-export type SettingsTab = 'profile' | 'appearance' | 'organization' | 'links' | 'data' | 'app' | 'account';
+export type SettingsTab = 'customize' | 'profile' | 'links' | 'data' | 'app' | 'account';
+type CustomizeSection = 'appearance' | 'folders' | 'files' | 'performance';
 
 interface SettingsViewProps {
   user: CloudUserAccount;
@@ -62,18 +74,28 @@ const TABS: Array<{
   shortLabel: string;
   icon: React.ComponentType<{ size?: number; className?: string }>;
 }> = [
+  { id: 'customize', label: 'Personalizar', shortLabel: 'Visual', icon: Palette },
   { id: 'profile', label: 'Perfil', shortLabel: 'Perfil', icon: User },
-  { id: 'appearance', label: 'Aparência', shortLabel: 'Visual', icon: Palette },
-  { id: 'organization', label: 'Organização', shortLabel: 'Grade', icon: LayoutGrid },
   { id: 'links', label: 'Links', shortLabel: 'Links', icon: Link2 },
   { id: 'data', label: 'Backup', shortLabel: 'Dados', icon: Database },
   { id: 'app', label: 'App / PWA', shortLabel: 'App', icon: Smartphone },
   { id: 'account', label: 'Conta', shortLabel: 'Conta', icon: ShieldCheck },
 ];
 
+const CUSTOMIZE_SUBTABS: Array<{
+  id: CustomizeSection;
+  label: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+}> = [
+  { id: 'appearance', label: 'Aparência', icon: Sparkles },
+  { id: 'folders', label: 'Pastas', icon: Folder },
+  { id: 'files', label: 'Arquivos', icon: FileImage },
+  { id: 'performance', label: 'Velocidade', icon: Gauge },
+];
+
 export const SettingsView: React.FC<SettingsViewProps> = ({
   user,
-  initialTab = 'profile',
+  initialTab = 'customize',
   onUserUpdated,
   onUpdatePreferences,
   onPickAvatarFile,
@@ -84,6 +106,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onNotice,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [customSection, setCustomSection] = useState<CustomizeSection>('appearance');
   const [name, setName] = useState(user.name);
   const [bio, setBio] = useState(user.bio);
   const [welcomeDraft, setWelcomeDraft] = useState(user.preferences.defaultShareWelcome || '');
@@ -95,7 +118,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [resetDone, setResetDone] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const prefs = user.preferences;
+  const prefs = { ...DEFAULT_PREFERENCES, ...user.preferences };
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -176,23 +199,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const previewMeta = [
+    prefs.showFileSize ? '2,4 MB' : null,
+    prefs.showFileDate ? 'Agora' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
   return (
-    <div className="max-w-3xl mx-auto space-y-5 pb-16 sm:pb-10">
+    <div className="max-w-3xl mx-auto space-y-4 pb-28 sm:pb-24">
       {/* Compact Header */}
-      <div>
-        <h2 className="text-xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
-          Configurações
-        </h2>
-        <p className="text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
-          Ajuste seu espaço, visual e padrão de envio de forma rápida.
-        </p>
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+            Configurações
+          </h2>
+          <p className="text-xs sm:text-sm mt-0.5" style={{ color: 'var(--text-muted)' }}>
+            Personalize aparência, pastas, arquivos e desempenho em um só lugar.
+          </p>
+        </div>
+        {activeTab === 'customize' && (
+          <button
+            type="button"
+            onClick={async () => {
+              await onUpdatePreferences(DEFAULT_PREFERENCES);
+              setResetDone(true);
+              onNotice?.('Visual padrão restaurado.');
+              setTimeout(() => setResetDone(false), 1800);
+            }}
+            className="h-8 px-3 rounded-[var(--radius-ctrl)] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 hover:bg-[var(--bg-hover)] transition-colors"
+            style={{
+              backgroundColor: 'var(--bg-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            {resetDone ? <Check size={13} className="text-emerald-600" /> : <RotateCcw size={13} />}
+            <span>{resetDone ? 'Restaurado' : 'Restaurar'}</span>
+          </button>
+        )}
       </div>
 
-      {/* Minimalist Floating Segmented Tab Bar */}
+      {/* Streamlined 6-Tab Floating Bar */}
       <div
         role="tablist"
         aria-label="Seções de configuração"
-        className="flex overflow-x-auto no-scrollbar items-center sm:justify-between gap-1 p-1 rounded-2xl floating-panel"
+        className="grid grid-cols-6 sm:flex items-center sm:justify-between gap-0.5 sm:gap-1 p-1 rounded-2xl floating-panel"
       >
         {TABS.map((tab) => {
           const Icon = tab.icon;
@@ -207,7 +258,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               role="tab"
               aria-selected={active}
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[44px] sm:h-10 min-w-[60px] sm:min-w-0 px-2.5 sm:px-3 py-1.5 sm:py-0 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 whitespace-nowrap shrink-0 transition-all ${
+              className={`min-h-[44px] sm:h-9 min-w-0 sm:flex-1 px-0.5 sm:px-3 py-1.5 sm:py-0 rounded-xl text-[10px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 whitespace-nowrap transition-colors ${
                 active ? 'shadow-sm' : 'hover:bg-black/5 dark:hover:bg-white/5'
               }`}
               style={{
@@ -216,16 +267,670 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               }}
             >
               <Icon size={15} className="shrink-0" />
-              <span className="sm:hidden">{tab.shortLabel}</span>
+              <span className="sm:hidden truncate max-w-full">{tab.shortLabel}</span>
               <span className="hidden sm:inline">{tab.label}</span>
             </button>
           );
         })}
       </div>
 
+      {/* ==================== TAB: PERSONALIZAR (UNIFIED STUDIO) ==================== */}
+      {activeTab === 'customize' && (
+        <div className="space-y-4 animate-fade-in">
+          {/* Live Interactive Preview Strip */}
+          <div className="surface-card p-3.5 sm:p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+                <SlidersHorizontal size={13} style={{ color: 'var(--accent)' }} />
+                <span>Prévia em tempo real</span>
+              </p>
+              <span className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                {prefs.glassEffects ? 'Vidro' : 'Turbo'} · {prefs.cornerStyle === 'sharp' ? 'Reto' : prefs.cornerStyle === 'soft' ? 'Suave' : 'Arred.'}
+              </span>
+            </div>
+
+            <div
+              className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-2.5 rounded-[var(--radius-ctrl)]"
+              style={{
+                backgroundColor: 'var(--bg-canvas)',
+                border: '1px solid var(--border-color)',
+              }}
+            >
+              {/* Sample Folder Card */}
+              <div
+                className={`surface-card flex items-center gap-3 ${
+                  prefs.folderSize === 'compact' ? 'p-2.5' : prefs.folderSize === 'large' ? 'p-4' : 'p-3'
+                }`}
+              >
+                <FolderGlyph
+                  color={prefs.accentColor}
+                  iconName="FolderHeart"
+                  iconColor="#FFFFFF"
+                  size={prefs.folderSize === 'compact' ? 'sm' : prefs.folderSize === 'large' ? 'lg' : 'md'}
+                  folderStyle={prefs.folderStyle}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs sm:text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                    Meus Projetos
+                  </p>
+                  {(prefs.showFolderCounts || prefs.showFolderStar) && (
+                    <p className="text-[11px] flex items-center gap-1 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      {prefs.showFolderCounts && <span>12 itens</span>}
+                      {prefs.showFolderStar && (
+                        <Star size={10} className="fill-amber-400 text-amber-400 shrink-0" />
+                      )}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Sample File Card */}
+              <div className="surface-card flex items-center gap-3 p-2.5 overflow-hidden">
+                <div
+                  className={`relative shrink-0 overflow-hidden rounded-[calc(var(--radius-ctrl)-2px)] flex items-center justify-center ${
+                    prefs.fileThumbRatio === 'square'
+                      ? 'w-12 h-12'
+                      : prefs.fileThumbRatio === 'compact'
+                      ? 'w-14 h-9'
+                      : 'w-14 h-11'
+                  }`}
+                  style={{
+                    backgroundColor: 'color-mix(in srgb, var(--accent) 16%, transparent)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  <FileImage size={18} />
+                  {prefs.showFileCategoryBadge && (
+                    <span className="absolute bottom-0.5 left-0.5 px-1 rounded text-[8px] font-bold bg-black/70 text-white">
+                      IMG
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <p className="text-xs sm:text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                      {prefs.showFileExtensions ? 'capa-final.jpg' : 'capa-final'}
+                    </p>
+                    {prefs.showCodeIntegrityBadge && (
+                      <ShieldCheck size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    )}
+                  </div>
+                  {previewMeta && (
+                    <p className="text-[11px] tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                      {previewMeta}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 1-Click Theme Presets */}
+          <div className="surface-card p-4 space-y-2.5">
+            <p className="text-xs font-bold" style={{ color: 'var(--text-primary)' }}>
+              Temas prontos (1 clique)
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {PLATFORM_THEME_PRESETS.map((preset) => {
+                const isActive =
+                  prefs.theme === preset.patch.theme &&
+                  prefs.accentColor.toLowerCase() === preset.swatch.toLowerCase() &&
+                  prefs.fontChoice === preset.patch.fontChoice;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      void onUpdatePreferences(preset.patch);
+                      onNotice?.(`Tema “${preset.name}” aplicado.`);
+                    }}
+                    className="p-2.5 rounded-[var(--radius-ctrl)] text-left flex items-center gap-2.5 transition-colors"
+                    style={{
+                      backgroundColor: isActive ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                      border: isActive ? '1.5px solid var(--accent)' : '1px solid var(--border-color)',
+                    }}
+                  >
+                    <span
+                      className="w-7 h-7 rounded-lg shrink-0 flex items-center justify-center border border-black/10"
+                      style={{ backgroundColor: preset.bgPreview }}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full"
+                        style={{ backgroundColor: preset.swatch }}
+                      />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                        {preset.name}
+                      </span>
+                      <span className="block text-[10px] truncate" style={{ color: 'var(--text-muted)' }}>
+                        {preset.subtitle}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Sub-section Selector (Appearance / Folders / Files / Speed) */}
+          <div
+            className="grid grid-cols-4 gap-1 p-1 rounded-[var(--radius-ctrl)]"
+            style={{ backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-color)' }}
+          >
+            {CUSTOMIZE_SUBTABS.map((sub) => {
+              const Icon = sub.icon;
+              const active = customSection === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => setCustomSection(sub.id)}
+                  className="min-h-[44px] sm:h-9 min-w-0 px-1 sm:px-2 py-1 sm:py-0 rounded-lg text-[10px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 whitespace-nowrap transition-colors"
+                  style={{
+                    backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
+                    color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                    boxShadow: active ? '0 1px 3px rgba(0,0,0,0.08)' : undefined,
+                  }}
+                >
+                  <Icon size={14} className="shrink-0" />
+                  <span className="truncate max-w-full">{sub.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* ---- Sub-section: APARÊNCIA ---- */}
+          {customSection === 'appearance' && (
+            <div className="surface-card p-4 sm:p-5 space-y-5">
+              {/* Theme Mode */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Modo de cor
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: 'light', label: 'Claro', icon: Sun },
+                      { id: 'dark', label: 'Escuro', icon: Moon },
+                      { id: 'amoled', label: 'AMOLED', icon: Moon },
+                      { id: 'system', label: 'Sistema', icon: Monitor },
+                    ] as Array<{ id: ThemeMode; label: string; icon: React.ComponentType<{ size?: number }> }>
+                  ).map((m) => {
+                    const Icon = m.icon;
+                    const active = prefs.theme === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => void onUpdatePreferences({ theme: m.id })}
+                        className="h-10 px-3 rounded-[var(--radius-ctrl)] text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+                        style={{
+                          backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                          color: active ? 'var(--accent)' : 'var(--text-primary)',
+                          border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
+                        }}
+                      >
+                        <Icon size={14} />
+                        <span>{m.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Accent Color */}
+              <div className="space-y-2">
+                <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Cor de destaque
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {ACCENT_PRESETS.map((a) => {
+                    const active = prefs.accentColor.toLowerCase() === a.hex.toLowerCase();
+                    return (
+                      <button
+                        key={a.hex}
+                        type="button"
+                        onClick={() => void onUpdatePreferences({ accentColor: a.hex })}
+                        aria-label={`Cor ${a.name}`}
+                        title={a.name}
+                        className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-105"
+                        style={{
+                          backgroundColor: a.hex,
+                          boxShadow: active ? `0 0 0 2px var(--bg-surface), 0 0 0 4px ${a.hex}` : undefined,
+                        }}
+                      >
+                        {active && <Check size={14} color={contrastTextForHex(a.hex)} strokeWidth={3} />}
+                      </button>
+                    );
+                  })}
+                  <label
+                    title="Escolher cor personalizada"
+                    className="h-8 px-2.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer"
+                    style={{
+                      backgroundColor: 'var(--bg-subtle)',
+                      border: '1px solid var(--border-color)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <input
+                      type="color"
+                      aria-label="Cor personalizada"
+                      value={prefs.accentColor}
+                      onChange={(e) => void onUpdatePreferences({ accentColor: e.target.value })}
+                      className="w-4 h-4 rounded-full cursor-pointer border-0 bg-transparent p-0"
+                    />
+                    <span className="font-mono">{prefs.accentColor.toUpperCase()}</span>
+                  </label>
+                </div>
+              </div>
+
+              {/* Typography & Density */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    Tipografia
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: 'jakarta', label: 'Jakarta' },
+                        { id: 'dm', label: 'DM Sans' },
+                        { id: 'system', label: 'Sistema' },
+                        { id: 'mono', label: 'Código' },
+                      ] as Array<{ id: FontChoice; label: string }>
+                    ).map((f) => {
+                      const active = prefs.fontChoice === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => void onUpdatePreferences({ fontChoice: f.id })}
+                          className="h-9 rounded-[var(--radius-ctrl)] text-xs font-semibold transition-colors"
+                          style={{
+                            backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                            color: active ? 'var(--accent)' : 'var(--text-primary)',
+                            border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
+                          }}
+                        >
+                          {f.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    Espaçamento
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'compact', label: 'Compacto' },
+                        { id: 'standard', label: 'Padrão' },
+                        { id: 'comfortable', label: 'Amplo' },
+                      ] as Array<{ id: UiDensity; label: string }>
+                    ).map((d) => {
+                      const active = prefs.density === d.id;
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => void onUpdatePreferences({ density: d.id })}
+                          className="h-9 rounded-[var(--radius-ctrl)] text-xs font-semibold transition-colors"
+                          style={{
+                            backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                            color: active ? 'var(--accent)' : 'var(--text-primary)',
+                            border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
+                          }}
+                        >
+                          {d.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Corner Style & Background Surface */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    Cantos dos cards
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'sharp', label: 'Retos' },
+                        { id: 'soft', label: 'Suaves' },
+                        { id: 'rounded', label: 'Redondos' },
+                      ] as Array<{ id: CornerStyle; label: string }>
+                    ).map((c) => {
+                      const active = prefs.cornerStyle === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => void onUpdatePreferences({ cornerStyle: c.id })}
+                          className="h-9 rounded-[var(--radius-ctrl)] text-xs font-semibold transition-colors"
+                          style={{
+                            backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                            color: active ? 'var(--accent)' : 'var(--text-primary)',
+                            border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
+                          }}
+                        >
+                          {c.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    Fundo da tela
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: 'clean', label: 'Sólido' },
+                        { id: 'dots', label: 'Pontilhado' },
+                        { id: 'grid', label: 'Grade' },
+                        { id: 'gradient', label: 'Gradiente' },
+                      ] as Array<{ id: SurfaceStyle; label: string }>
+                    ).map((s) => {
+                      const active = prefs.surfaceStyle === s.id;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => void onUpdatePreferences({ surfaceStyle: s.id })}
+                          className="h-9 rounded-[var(--radius-ctrl)] text-xs font-semibold transition-colors"
+                          style={{
+                            backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                            color: active ? 'var(--accent)' : 'var(--text-primary)',
+                            border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
+                          }}
+                        >
+                          {s.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ---- Sub-section: PASTAS ---- */}
+          {customSection === 'folders' && (
+            <div className="surface-card p-4 sm:p-5 space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Estilo visual dos ícones de pasta
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'tinted', label: 'Tonalizado' },
+                      { id: 'solid', label: 'Sólido' },
+                      { id: 'minimal', label: 'Minimalista' },
+                    ] as Array<{ id: FolderCardStyle; label: string }>
+                  ).map((st) => {
+                    const active = prefs.folderStyle === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => void onUpdatePreferences({ folderStyle: st.id })}
+                        className="p-3 rounded-[var(--radius-ctrl)] flex flex-col items-center gap-2 transition-colors"
+                        style={{
+                          backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                          border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
+                        }}
+                      >
+                        <FolderGlyph
+                          color={prefs.accentColor}
+                          iconName="Folder"
+                          iconColor="#FFFFFF"
+                          size="sm"
+                          folderStyle={st.id}
+                        />
+                        <span
+                          className="text-xs font-semibold"
+                          style={{ color: active ? 'var(--accent)' : 'var(--text-primary)' }}
+                        >
+                          {st.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Tamanho dos cards de pasta
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'compact', label: 'Compacto' },
+                      { id: 'standard', label: 'Padrão' },
+                      { id: 'large', label: 'Grande' },
+                    ] as Array<{ id: FolderSize; label: string }>
+                  ).map((sz) => {
+                    const active = prefs.folderSize === sz.id;
+                    return (
+                      <button
+                        key={sz.id}
+                        type="button"
+                        onClick={() => void onUpdatePreferences({ folderSize: sz.id })}
+                        className="h-9 rounded-[var(--radius-ctrl)] text-xs font-semibold transition-colors"
+                        style={{
+                          backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                          color: active ? 'var(--accent)' : 'var(--text-primary)',
+                          border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
+                        }}
+                      >
+                        {sz.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="divide-y" style={{ borderColor: 'var(--border-color)' }}>
+                <ToggleRow
+                  label="Mostrar quantidade de itens dentro da pasta"
+                  checked={prefs.showFolderCounts}
+                  onChange={(v) => void onUpdatePreferences({ showFolderCounts: v })}
+                />
+                <ToggleRow
+                  label="Mostrar estrela em pastas favoritas"
+                  checked={prefs.showFolderStar}
+                  onChange={(v) => void onUpdatePreferences({ showFolderStar: v })}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ---- Sub-section: ARQUIVOS ---- */}
+          {customSection === 'files' && (
+            <div className="surface-card p-4 sm:p-5 space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Visualização padrão ao abrir o Drive
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {VIEW_MODE_OPTIONS.map((v) => {
+                    const active = prefs.defaultViewMode === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => void onUpdatePreferences({ defaultViewMode: v.id })}
+                        className="h-9 px-2.5 rounded-[var(--radius-ctrl)] text-xs font-semibold transition-colors truncate"
+                        style={{
+                          backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                          color: active ? 'var(--accent)' : 'var(--text-primary)',
+                          border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
+                        }}
+                      >
+                        {v.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    Proporção das miniaturas
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'landscape', label: '4:3' },
+                        { id: 'square', label: '1:1' },
+                        { id: 'compact', label: '16:9' },
+                      ] as Array<{ id: FileThumbRatio; label: string }>
+                    ).map((r) => {
+                      const active = prefs.fileThumbRatio === r.id;
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => void onUpdatePreferences({ fileThumbRatio: r.id })}
+                          className="h-9 rounded-[var(--radius-ctrl)] text-xs font-mono font-semibold transition-colors"
+                          style={{
+                            backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                            color: active ? 'var(--accent)' : 'var(--text-primary)',
+                            border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
+                          }}
+                        >
+                          {r.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                    Ordenação padrão
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <select
+                      aria-label="Campo de ordenação padrão"
+                      value={prefs.defaultSortField}
+                      onChange={(e) =>
+                        void onUpdatePreferences({
+                          defaultSortField: e.target.value as UserPreferences['defaultSortField'],
+                        })
+                      }
+                      className="h-9 px-2.5 rounded-[var(--radius-ctrl)] text-xs font-medium outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-subtle)',
+                        border: '1px solid var(--border-color)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <option value="updatedAt">Data</option>
+                      <option value="name">Nome</option>
+                      <option value="sizeBytes">Tamanho</option>
+                      <option value="category">Tipo</option>
+                    </select>
+                    <select
+                      aria-label="Direção de ordenação padrão"
+                      value={prefs.defaultSortDirection}
+                      onChange={(e) =>
+                        void onUpdatePreferences({
+                          defaultSortDirection: e.target.value as UserPreferences['defaultSortDirection'],
+                        })
+                      }
+                      className="h-9 px-2.5 rounded-[var(--radius-ctrl)] text-xs font-medium outline-none"
+                      style={{
+                        backgroundColor: 'var(--bg-subtle)',
+                        border: '1px solid var(--border-color)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <option value="desc">Decrescente</option>
+                      <option value="asc">Crescente</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="divide-y" style={{ borderColor: 'var(--border-color)' }}>
+                <ToggleRow
+                  label="Mostrar extensões (.jpg, .pdf, .md)"
+                  checked={prefs.showFileExtensions}
+                  onChange={(v) => void onUpdatePreferences({ showFileExtensions: v })}
+                />
+                <ToggleRow
+                  label="Mostrar tamanho do arquivo no card"
+                  checked={prefs.showFileSize}
+                  onChange={(v) => void onUpdatePreferences({ showFileSize: v })}
+                />
+                <ToggleRow
+                  label="Mostrar data de atualização no card"
+                  checked={prefs.showFileDate}
+                  onChange={(v) => void onUpdatePreferences({ showFileDate: v })}
+                />
+                <ToggleRow
+                  label="Mostrar etiqueta de categoria na miniatura"
+                  checked={prefs.showFileCategoryBadge}
+                  onChange={(v) => void onUpdatePreferences({ showFileCategoryBadge: v })}
+                />
+                <ToggleRow
+                  label="Mostrar selo de integridade verificada"
+                  checked={prefs.showCodeIntegrityBadge}
+                  onChange={(v) => void onUpdatePreferences({ showCodeIntegrityBadge: v })}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ---- Sub-section: VELOCIDADE & COMPORTAMENTO ---- */}
+          {customSection === 'performance' && (
+            <div className="surface-card p-4 sm:p-5 space-y-2">
+              <p className="text-xs leading-relaxed pb-1" style={{ color: 'var(--text-muted)' }}>
+                Ajuste efeitos visuais e comportamento para deixar o sistema ainda mais leve e imediato no PC ou celular.
+              </p>
+              <div className="divide-y" style={{ borderColor: 'var(--border-color)' }}>
+                <ToggleRow
+                  label="Efeitos de vidro translúcido (desative para modo turbo)"
+                  checked={prefs.glassEffects}
+                  onChange={(v) => void onUpdatePreferences({ glassEffects: v })}
+                />
+                <ToggleRow
+                  label="Reduzir animações para resposta instantânea"
+                  checked={prefs.reducedMotion}
+                  onChange={(v) => void onUpdatePreferences({ reducedMotion: v })}
+                />
+                <ToggleRow
+                  label="Confirmar antes de excluir arquivos definitivamente"
+                  checked={prefs.confirmBeforeDelete}
+                  onChange={(v) => void onUpdatePreferences({ confirmBeforeDelete: v })}
+                />
+                <ToggleRow
+                  label="Lembrar última pasta aberta na sessão"
+                  checked={prefs.rememberLastFolder}
+                  onChange={(v) => void onUpdatePreferences({ rememberLastFolder: v })}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ==================== TAB: PERFIL ==================== */}
       {activeTab === 'profile' && (
-        <form onSubmit={handleSaveProfile} className="surface-card p-5 sm:p-6 space-y-5 animate-fade-in">
+        <form onSubmit={handleSaveProfile} className="surface-card p-5 space-y-5 animate-fade-in">
           <div className="flex items-center gap-4">
             <div className="relative shrink-0">
               <div
@@ -312,7 +1017,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl text-sm outline-none"
+                className="w-full h-10 px-3.5 rounded-[var(--radius-ctrl)] text-sm outline-none"
                 style={{
                   backgroundColor: 'var(--bg-subtle)',
                   border: '1px solid var(--border-color)',
@@ -334,7 +1039,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 placeholder="Ex: Projetos e arquivos pessoais"
-                className="w-full h-11 px-3.5 rounded-xl text-sm outline-none"
+                className="w-full h-10 px-3.5 rounded-[var(--radius-ctrl)] text-sm outline-none"
                 style={{
                   backgroundColor: 'var(--bg-subtle)',
                   border: '1px solid var(--border-color)',
@@ -354,7 +1059,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="submit"
               disabled={savingProfile}
-              className="h-10 px-5 rounded-xl text-sm font-semibold btn-accent flex items-center gap-2 disabled:opacity-60 active:scale-95 transition-transform"
+              className="h-10 px-5 rounded-[var(--radius-ctrl)] text-sm font-semibold btn-accent flex items-center gap-2 disabled:opacity-60"
             >
               {savedNotice && <Check size={16} />}
               <span>{savingProfile ? 'Salvando...' : savedNotice ? 'Salvo' : 'Salvar perfil'}</span>
@@ -363,181 +1068,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </form>
       )}
 
-      {/* ==================== TAB: APARÊNCIA ==================== */}
-      {activeTab === 'appearance' && (
-        <div className="surface-card p-5 sm:p-6 space-y-6 animate-fade-in">
-          <div>
-            <p className="text-xs font-semibold mb-2.5" style={{ color: 'var(--text-secondary)' }}>
-              Tema da plataforma
+      {/* ==================== TAB: LINKS ==================== */}
+      {activeTab === 'links' && (
+        <div className="surface-card p-5 space-y-5 animate-fade-in">
+          <div className="space-y-2">
+            <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              Estilo padrão da página de envio
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(
-                [
-                  { id: 'light', label: 'Claro', icon: Sun },
-                  { id: 'dark', label: 'Escuro', icon: Moon },
-                  { id: 'amoled', label: 'AMOLED', icon: Moon },
-                  { id: 'system', label: 'Sistema', icon: Monitor },
-                ] as Array<{ id: ThemeMode; label: string; icon: React.ComponentType<{ size?: number }> }>
-              ).map((opt) => {
-                const Icon = opt.icon;
-                const active = prefs.theme === opt.id;
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {SHARE_STYLE_OPTIONS.map((opt) => {
+                const active = prefs.defaultShareStyle === opt.id;
                 return (
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => void onUpdatePreferences({ theme: opt.id })}
-                    className="h-11 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
-                    style={{
-                      backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                      border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
-                      color: active ? 'var(--accent)' : 'var(--text-primary)',
-                    }}
-                  >
-                    <Icon size={15} />
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-2.5">
-              <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                Cor de destaque
-              </p>
-              <label className="flex items-center gap-2 text-[11px] font-mono cursor-pointer" style={{ color: 'var(--text-muted)' }}>
-                <span>{prefs.accentColor.toUpperCase()}</span>
-                <input
-                  type="color"
-                  value={prefs.accentColor}
-                  onChange={(e) => void onUpdatePreferences({ accentColor: e.target.value })}
-                  className="w-6 h-6 rounded-md cursor-pointer border-0 bg-transparent p-0"
-                  aria-label="Cor personalizada"
-                />
-              </label>
-            </div>
-            <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-              {ACCENT_PRESETS.map((preset) => {
-                const active = prefs.accentColor.toLowerCase() === preset.hex.toLowerCase();
-                return (
-                  <button
-                    key={preset.hex}
-                    type="button"
-                    onClick={() => void onUpdatePreferences({ accentColor: preset.hex })}
-                    className="flex flex-col items-center gap-1 group"
-                  >
-                    <span
-                      className="w-10 h-10 rounded-full flex items-center justify-center transition-transform group-active:scale-95"
-                      style={{
-                        backgroundColor: preset.hex,
-                        border: active ? '2px solid var(--text-primary)' : '1px solid rgba(0,0,0,0.08)',
-                      }}
-                    >
-                      {active && <Check size={16} color={contrastTextForHex(preset.hex)} strokeWidth={2.6} />}
-                    </span>
-                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      {preset.name}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-            <div>
-              <p className="text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Densidade
-              </p>
-              <select
-                value={prefs.density}
-                onChange={(e) => void onUpdatePreferences({ density: e.target.value as UiDensity })}
-                className="w-full h-11 px-3 rounded-xl text-sm outline-none"
-                style={{
-                  backgroundColor: 'var(--bg-subtle)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <option value="compact">Compacta</option>
-                <option value="standard">Padrão</option>
-                <option value="comfortable">Confortável</option>
-              </select>
-            </div>
-            <div>
-              <p className="text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Estilo das pastas
-              </p>
-              <select
-                value={prefs.folderStyle}
-                onChange={(e) =>
-                  void onUpdatePreferences({ folderStyle: e.target.value as FolderCardStyle })
-                }
-                className="w-full h-11 px-3 rounded-xl text-sm outline-none"
-                style={{
-                  backgroundColor: 'var(--bg-subtle)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <option value="tinted">Cor suave</option>
-                <option value="solid">Cor sólida</option>
-                <option value="minimal">Minimalista</option>
-              </select>
-            </div>
-            <div>
-              <p className="text-xs font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                Tipografia
-              </p>
-              <select
-                value={prefs.fontChoice}
-                onChange={(e) =>
-                  void onUpdatePreferences({ fontChoice: e.target.value as FontChoice })
-                }
-                className="w-full h-11 px-3 rounded-xl text-sm outline-none"
-                style={{
-                  backgroundColor: 'var(--bg-subtle)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <option value="jakarta">Plus Jakarta Sans</option>
-                <option value="dm">DM Sans</option>
-              </select>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== TAB: ORGANIZAÇÃO ==================== */}
-      {activeTab === 'organization' && (
-        <div className="surface-card p-5 sm:p-6 space-y-5 animate-fade-in">
-          <div>
-            <p className="text-xs font-semibold mb-2.5" style={{ color: 'var(--text-secondary)' }}>
-              Formato padrão da grade
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {VIEW_MODE_OPTIONS.map((opt) => {
-                const active = prefs.defaultViewMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => void onUpdatePreferences({ defaultViewMode: opt.id })}
-                    className="p-2.5 rounded-xl text-left transition-colors"
+                    onClick={() =>
+                      void onUpdatePreferences({ defaultShareStyle: opt.id as SharePageStyle })
+                    }
+                    className="p-3 rounded-[var(--radius-ctrl)] text-left transition-colors"
                     style={{
                       backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
                       border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
                     }}
                   >
                     <p
-                      className="text-xs font-semibold truncate"
+                      className="text-xs font-bold"
                       style={{ color: active ? 'var(--accent)' : 'var(--text-primary)' }}
                     >
                       {opt.label}
                     </p>
-                    <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       {opt.description}
                     </p>
                   </button>
@@ -546,139 +1106,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="divide-y pt-1" style={{ borderColor: 'var(--border-color)' }}>
-            <ToggleRow
-              label="Mostrar extensões (.jpg, .pdf, .md)"
-              checked={prefs.showFileExtensions}
-              onChange={(v) => void onUpdatePreferences({ showFileExtensions: v })}
-            />
-            <ToggleRow
-              label="Confirmar antes de excluir de vez"
-              checked={prefs.confirmBeforeDelete}
-              onChange={(v) => void onUpdatePreferences({ confirmBeforeDelete: v })}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* ==================== TAB: LINKS DE ENVIO ==================== */}
-      {activeTab === 'links' && (
-        <div className="surface-card p-5 sm:p-6 space-y-6 animate-fade-in">
-          <div>
-            <p className="text-xs font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>
-              Estilo padrão da página de acesso
-            </p>
-            <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-              Quem abrir seus links verá os arquivos neste visual.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {SHARE_STYLE_OPTIONS.map((opt) => {
-                const active = (prefs.defaultShareStyle || 'card') === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() =>
-                      void onUpdatePreferences({ defaultShareStyle: opt.id as SharePageStyle })
-                    }
-                    className="p-3 rounded-2xl text-left transition-all space-y-2.5"
-                    style={{
-                      backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                      border: active ? '1.5px solid var(--accent)' : '1px solid var(--border-color)',
-                    }}
-                  >
-                    {/* Tiny visual preview */}
-                    <div
-                      className={`h-12 rounded-xl p-2 flex flex-col justify-between ${
-                        opt.id === 'immersive'
-                          ? 'bg-slate-900 border border-slate-700'
-                          : opt.id === 'minimal'
-                          ? 'bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-600'
-                          : 'bg-white dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full"
-                          style={{ backgroundColor: prefs.accentColor }}
-                        />
-                        <span
-                          className={`h-1.5 w-12 rounded-full ${
-                            opt.id === 'immersive' ? 'bg-white/40' : 'bg-slate-300 dark:bg-slate-600'
-                          }`}
-                        />
-                      </div>
-                      <span
-                        className="h-2.5 w-full rounded-md"
-                        style={{ backgroundColor: prefs.accentColor, opacity: 0.85 }}
-                      />
-                    </div>
-                    <div>
-                      <p
-                        className="text-xs font-bold"
-                        style={{ color: active ? 'var(--accent)' : 'var(--text-primary)' }}
-                      >
-                        {opt.label}
-                      </p>
-                      <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        {opt.description}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <p className="text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>
-                Permissão padrão
+            <div className="space-y-2">
+              <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                Permissão inicial
               </p>
               <div className="grid grid-cols-2 gap-2">
                 {(
                   [
-                    { id: 'view', label: 'Só ver', icon: Eye },
+                    { id: 'view', label: 'Só visualizar', icon: Eye },
                     { id: 'download', label: 'Ver e baixar', icon: Download },
                   ] as Array<{ id: ShareAccessLevel; label: string; icon: React.ComponentType<{ size?: number }> }>
-                ).map((opt) => {
-                  const Icon = opt.icon;
-                  const active = (prefs.defaultShareAccess || 'view') === opt.id;
+                ).map((perm) => {
+                  const Icon = perm.icon;
+                  const active = prefs.defaultShareAccess === perm.id;
                   return (
                     <button
-                      key={opt.id}
+                      key={perm.id}
                       type="button"
-                      onClick={() => void onUpdatePreferences({ defaultShareAccess: opt.id })}
-                      className="h-10 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      onClick={() => void onUpdatePreferences({ defaultShareAccess: perm.id })}
+                      className="h-10 px-2.5 rounded-[var(--radius-ctrl)] text-xs font-semibold flex items-center justify-center gap-1.5"
                       style={{
                         backgroundColor: active ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                        border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
                         color: active ? 'var(--accent)' : 'var(--text-primary)',
+                        border: active ? '1.5px solid var(--accent)' : '1px solid transparent',
                       }}
                     >
                       <Icon size={14} />
-                      <span>{opt.label}</span>
+                      <span>{perm.label}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="default-share-hours"
-                className="block text-xs font-semibold mb-2"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Duração padrão do link
-              </label>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                Validade padrão
+              </p>
               <select
-                id="default-share-hours"
-                value={prefs.defaultShareHours ?? 168}
+                aria-label="Validade padrão de links"
+                value={String(prefs.defaultShareHours)}
                 onChange={(e) =>
                   void onUpdatePreferences({ defaultShareHours: Number(e.target.value) })
                 }
-                className="w-full h-10 px-3 rounded-xl text-sm outline-none"
+                className="w-full h-10 px-3 rounded-[var(--radius-ctrl)] text-xs font-medium outline-none"
                 style={{
                   backgroundColor: 'var(--bg-subtle)',
                   border: '1px solid var(--border-color)',
@@ -694,13 +1166,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="divide-y" style={{ borderColor: 'var(--border-color)' }}>
-            <ToggleRow
-              label="Exigir nome do visitante ao abrir o link"
-              checked={prefs.defaultRequireVisitorName ?? true}
-              onChange={(v) => void onUpdatePreferences({ defaultRequireVisitorName: v })}
-            />
-          </div>
+          <ToggleRow
+            label="Pedir nome do visitante antes de abrir o arquivo"
+            checked={prefs.defaultRequireVisitorName}
+            onChange={(v) => void onUpdatePreferences({ defaultRequireVisitorName: v })}
+          />
 
           <div className="space-y-2">
             <label
@@ -714,11 +1184,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 id="default-share-welcome"
                 type="text"
-                maxLength={180}
                 value={welcomeDraft}
                 onChange={(e) => setWelcomeDraft(e.target.value)}
-                placeholder="Ex: Arquivo enviado com segurança pela minha nuvem."
-                className="flex-1 h-10 px-3.5 rounded-xl text-sm outline-none"
+                maxLength={180}
+                className="flex-1 h-10 px-3.5 rounded-[var(--radius-ctrl)] text-sm outline-none"
                 style={{
                   backgroundColor: 'var(--bg-subtle)',
                   border: '1px solid var(--border-color)',
@@ -728,7 +1197,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleSaveWelcome()}
-                className="h-10 px-4 rounded-xl text-xs font-semibold btn-accent flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                className="h-10 px-4 rounded-[var(--radius-ctrl)] text-xs font-semibold btn-accent flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 {savedLinksNotice && <Check size={14} />}
                 <span>{savedLinksNotice ? 'Salvo' : 'Salvar'}</span>
@@ -743,9 +1212,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       )}
 
-      {/* ==================== TAB: DADOS E BACKUP ==================== */}
+      {/* ==================== TAB: BACKUP & DADOS ==================== */}
       {activeTab === 'data' && (
-        <div className="surface-card p-5 sm:p-6 space-y-5 animate-fade-in">
+        <div className="surface-card p-5 space-y-4 animate-fade-in">
           <div>
             <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
               Backup, relatórios e manutenção
@@ -761,7 +1230,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={onExportJson}
-              className="p-3.5 rounded-2xl text-left flex items-center gap-3 btn-accent"
+              className="p-3.5 rounded-[var(--radius-ctrl)] text-left flex items-center gap-3 btn-accent"
             >
               <Download size={18} className="shrink-0" />
               <div>
@@ -772,7 +1241,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={onExportCsv}
-              className="p-3.5 rounded-2xl text-left flex items-center gap-3 hover:bg-[var(--bg-hover)]"
+              className="p-3.5 rounded-[var(--radius-ctrl)] text-left flex items-center gap-3 hover:bg-[var(--bg-hover)]"
               style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
             >
               <FileSpreadsheet size={18} style={{ color: 'var(--accent)' }} className="shrink-0" />
@@ -789,20 +1258,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={() => onOpenTools('cleanup')}
-              className="h-11 px-4 rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[var(--bg-hover)]"
+              className="h-10 px-4 rounded-[var(--radius-ctrl)] text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[var(--bg-hover)]"
               style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
             >
               <ShieldCheck size={15} style={{ color: 'var(--accent)' }} />
-              <span>Abrir limpeza e integridade</span>
+              <span>Limpeza e integridade</span>
             </button>
             <button
               type="button"
               onClick={async () => {
                 await onUpdatePreferences(DEFAULT_PREFERENCES);
                 setResetDone(true);
-                setTimeout(() => setResetDone(false), 2200);
+                setTimeout(() => setResetDone(false), 2000);
               }}
-              className="h-11 px-4 rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[var(--bg-hover)]"
+              className="h-10 px-4 rounded-[var(--radius-ctrl)] text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[var(--bg-hover)]"
               style={{ backgroundColor: 'var(--bg-subtle)', color: 'var(--text-primary)' }}
             >
               {resetDone ? <Check size={15} className="text-emerald-600" /> : <RotateCcw size={15} />}
@@ -815,18 +1284,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <Keyboard size={14} />
               <span>Atalhos de teclado</span>
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
               {[
-                { k: 'Ctrl / ⌘ + K', v: 'Busca e comandos rápidos' },
-                { k: 'M', v: 'Abrir ou fechar menu' },
-                { k: 'T', v: 'Central de ferramentas' },
+                { k: 'Ctrl / ⌘ + K', v: 'Busca rápida' },
+                { k: 'M', v: 'Menu principal' },
+                { k: 'T', v: 'Ferramentas' },
                 { k: 'U', v: 'Enviar arquivo' },
                 { k: 'N', v: 'Nova nota' },
-                { k: 'Esc', v: 'Fechar painéis ou limpar seleção' },
+                { k: 'Esc', v: 'Fechar painéis' },
               ].map((s) => (
                 <div
                   key={s.k}
-                  className="px-3 py-2 rounded-xl flex items-center justify-between gap-2"
+                  className="px-3 py-1.5 rounded-lg flex items-center justify-between gap-2"
                   style={{ backgroundColor: 'var(--bg-subtle)' }}
                 >
                   <span style={{ color: 'var(--text-secondary)' }}>{s.v}</span>
@@ -845,7 +1314,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* ==================== TAB: CONTA ==================== */}
       {activeTab === 'account' && (
-        <div className="space-y-4 animate-fade-in">
+        <div className="space-y-3 animate-fade-in">
           <div className="surface-card p-5 space-y-2">
             <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
               Dados da conta privada
@@ -871,7 +1340,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <button
               type="button"
               onClick={() => void onLogout()}
-              className="h-10 px-4 rounded-xl text-sm font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-2 shrink-0 whitespace-nowrap"
+              className="h-10 px-4 rounded-[var(--radius-ctrl)] text-sm font-semibold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 flex items-center gap-2 shrink-0 whitespace-nowrap"
             >
               <LogOut size={16} />
               <span>Sair</span>
@@ -888,8 +1357,8 @@ const ToggleRow: React.FC<{
   checked: boolean;
   onChange: (next: boolean) => void;
 }> = ({ label, checked, onChange }) => (
-  <label className="py-3.5 flex items-center justify-between gap-4 cursor-pointer select-none">
-    <span className="text-sm" style={{ color: 'var(--text-primary)' }}>
+  <label className="py-3 flex items-center justify-between gap-4 cursor-pointer select-none">
+    <span className="text-xs sm:text-sm" style={{ color: 'var(--text-primary)' }}>
       {label}
     </span>
     <button

@@ -889,8 +889,12 @@ function sanitizeAvatarDataUrl(input: unknown): string | null {
 function sanitizePreferences(raw: Partial<UserPreferences>, current: UserPreferences): UserPreferences {
   const themes = ['light', 'dark', 'amoled', 'system'];
   const densities = ['compact', 'standard', 'comfortable'];
-  const fonts = ['jakarta', 'dm'];
+  const fonts = ['jakarta', 'dm', 'mono', 'system'];
+  const cornerStyles = ['sharp', 'soft', 'rounded'];
+  const surfaceStyles = ['clean', 'dots', 'grid', 'gradient'];
   const folderStyles = ['tinted', 'solid', 'minimal'];
+  const folderSizes = ['compact', 'standard', 'large'];
+  const fileThumbRatios = ['landscape', 'square', 'compact'];
   const viewModes = [
     'grid-compact',
     'grid-standard',
@@ -912,9 +916,26 @@ function sanitizePreferences(raw: Partial<UserPreferences>, current: UserPrefere
     accentColor: hexOk(raw.accentColor) ? String(raw.accentColor) : current.accentColor,
     density: densities.includes(String(raw.density)) ? (raw.density as UserPreferences['density']) : current.density,
     fontChoice: fonts.includes(String(raw.fontChoice)) ? (raw.fontChoice as UserPreferences['fontChoice']) : current.fontChoice,
+    cornerStyle: cornerStyles.includes(String(raw.cornerStyle))
+      ? (raw.cornerStyle as UserPreferences['cornerStyle'])
+      : current.cornerStyle,
+    surfaceStyle: surfaceStyles.includes(String(raw.surfaceStyle))
+      ? (raw.surfaceStyle as UserPreferences['surfaceStyle'])
+      : current.surfaceStyle,
+    glassEffects:
+      typeof raw.glassEffects === 'boolean' ? raw.glassEffects : current.glassEffects,
+    reducedMotion:
+      typeof raw.reducedMotion === 'boolean' ? raw.reducedMotion : current.reducedMotion,
     folderStyle: folderStyles.includes(String(raw.folderStyle))
       ? (raw.folderStyle as UserPreferences['folderStyle'])
       : current.folderStyle,
+    folderSize: folderSizes.includes(String(raw.folderSize))
+      ? (raw.folderSize as UserPreferences['folderSize'])
+      : current.folderSize,
+    showFolderCounts:
+      typeof raw.showFolderCounts === 'boolean' ? raw.showFolderCounts : current.showFolderCounts,
+    showFolderStar:
+      typeof raw.showFolderStar === 'boolean' ? raw.showFolderStar : current.showFolderStar,
     defaultViewMode: viewModes.includes(String(raw.defaultViewMode))
       ? (raw.defaultViewMode as UserPreferences['defaultViewMode'])
       : current.defaultViewMode,
@@ -924,8 +945,19 @@ function sanitizePreferences(raw: Partial<UserPreferences>, current: UserPrefere
     defaultSortDirection: sortDirs.includes(String(raw.defaultSortDirection))
       ? (raw.defaultSortDirection as UserPreferences['defaultSortDirection'])
       : current.defaultSortDirection,
+    fileThumbRatio: fileThumbRatios.includes(String(raw.fileThumbRatio))
+      ? (raw.fileThumbRatio as UserPreferences['fileThumbRatio'])
+      : current.fileThumbRatio,
     showFileExtensions:
       typeof raw.showFileExtensions === 'boolean' ? raw.showFileExtensions : current.showFileExtensions,
+    showFileDate:
+      typeof raw.showFileDate === 'boolean' ? raw.showFileDate : current.showFileDate,
+    showFileSize:
+      typeof raw.showFileSize === 'boolean' ? raw.showFileSize : current.showFileSize,
+    showFileCategoryBadge:
+      typeof raw.showFileCategoryBadge === 'boolean'
+        ? raw.showFileCategoryBadge
+        : current.showFileCategoryBadge,
     showCodeIntegrityBadge:
       typeof raw.showCodeIntegrityBadge === 'boolean'
         ? raw.showCodeIntegrityBadge
@@ -1983,9 +2015,68 @@ async function startServer(): Promise<void> {
   // --- VITE / STATIC ---
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(path.resolve(process.cwd(), 'dist', 'index.html'));
   if (!isProd) {
+    // Vite 8 still injects a ws://localhost:24678 connection in @vite/client even when
+    // hmr: false and ws: false are passed in middlewareMode. Serve a lightweight
+    // WebSocket-free client shim preserving style injection and HMR context APIs.
+    app.get('/@vite/client', (_req, res) => {
+      res.type('application/javascript').send(`
+const sheetsMap = new Map();
+let lastInsertedStyle;
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    if (!lastInsertedStyle) {
+      document.head.appendChild(style);
+      setTimeout(() => { lastInsertedStyle = undefined; }, 0);
+    } else {
+      lastInsertedStyle.insertAdjacentElement('afterend', style);
+    }
+    lastInsertedStyle = style;
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (!url || (url[0] !== '.' && url[0] !== '/')) return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export class ErrorOverlay extends HTMLElement {}
+`);
+    });
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

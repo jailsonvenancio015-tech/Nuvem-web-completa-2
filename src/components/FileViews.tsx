@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronRight,
@@ -15,6 +16,7 @@ import {
   Pencil,
   RotateCcw,
   Share2,
+  ShieldCheck,
   Star,
   Trash2,
 } from 'lucide-react';
@@ -22,7 +24,9 @@ import type {
   CloudFile,
   CloudFolder,
   CloudViewMode,
+  FileThumbRatio,
   FolderCardStyle,
+  FolderSize,
 } from '../types/cloud';
 import {
   CATEGORY_COLORS,
@@ -34,10 +38,31 @@ import {
 import { fetchFileBlob } from '../services/cloudApi';
 import { FolderGlyph } from './FolderIcon';
 
-// Shared in-memory thumbnail URL cache so scrolling/switching view modes is instantaneous
+// Shared in-memory thumbnail URL cache + in-flight deduplication so scrolling/switching view modes is instantaneous
 const thumbnailCache = new Map<string, string>();
+const inFlightThumbnails = new Map<string, Promise<string>>();
 
-const FileThumbnail: React.FC<{ file: CloudFile; className?: string }> = ({
+function loadThumbnailUrl(fileId: string): Promise<string> {
+  const cached = thumbnailCache.get(fileId);
+  if (cached) return Promise.resolve(cached);
+  const existing = inFlightThumbnails.get(fileId);
+  if (existing) return existing;
+  const req = fetchFileBlob(fileId, false)
+    .then((blob) => {
+      const url = URL.createObjectURL(blob);
+      thumbnailCache.set(fileId, url);
+      inFlightThumbnails.delete(fileId);
+      return url;
+    })
+    .catch((err) => {
+      inFlightThumbnails.delete(fileId);
+      throw err;
+    });
+  inFlightThumbnails.set(fileId, req);
+  return req;
+}
+
+const FileThumbnail: React.FC<{ file: CloudFile; className?: string }> = React.memo(({
   file,
   className = 'w-full h-full object-cover',
 }) => {
@@ -52,12 +77,9 @@ const FileThumbnail: React.FC<{ file: CloudFile; className?: string }> = ({
       return;
     }
     let alive = true;
-    fetchFileBlob(file.id, false)
-      .then((blob) => {
-        if (!alive) return;
-        const url = URL.createObjectURL(blob);
-        thumbnailCache.set(file.id, url);
-        setSrc(url);
+    loadThumbnailUrl(file.id)
+      .then((url) => {
+        if (alive) setSrc(url);
       })
       .catch(() => {
         if (alive) setFailed(true);
@@ -72,6 +94,8 @@ const FileThumbnail: React.FC<{ file: CloudFile; className?: string }> = ({
       <img
         src={src}
         alt={file.name}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         className={className}
@@ -106,7 +130,7 @@ const FileThumbnail: React.FC<{ file: CloudFile; className?: string }> = ({
       )}
     </div>
   );
-};
+});
 
 interface FileViewsProps {
   viewMode: CloudViewMode;
@@ -116,7 +140,15 @@ interface FileViewsProps {
   allFiles: CloudFile[];
   currentFolderId: string | null;
   folderStyle: FolderCardStyle;
+  folderSize?: FolderSize;
+  showFolderCounts?: boolean;
+  showFolderStar?: boolean;
+  fileThumbRatio?: FileThumbRatio;
   showExtensions: boolean;
+  showFileDate?: boolean;
+  showFileSize?: boolean;
+  showFileCategoryBadge?: boolean;
+  showCodeIntegrityBadge?: boolean;
   isTrash?: boolean;
   selectedFolderIds: Set<string>;
   selectedFileIds: Set<string>;
@@ -148,7 +180,15 @@ export const FileViews: React.FC<FileViewsProps> = ({
   files,
   allFiles,
   folderStyle,
+  folderSize = 'standard',
+  showFolderCounts = true,
+  showFolderStar = true,
+  fileThumbRatio = 'landscape',
   showExtensions,
+  showFileDate = true,
+  showFileSize = true,
+  showFileCategoryBadge = false,
+  showCodeIntegrityBadge = true,
   isTrash = false,
   selectedFolderIds,
   selectedFileIds,
@@ -172,16 +212,92 @@ export const FileViews: React.FC<FileViewsProps> = ({
   onDeleteFileForever,
   onDropFileOnFolder,
 }) => {
-  const [openMenuKey, setOpenMenuKey] = useState<string | null>(null);
+  type OpenMenuState = {
+    key: string;
+    type: 'folder' | 'file';
+    id: string;
+    left: number;
+    top: number;
+    triggerRect: { left: number; right: number; top: number; bottom: number };
+  };
+
+  const [openMenu, setOpenMenu] = useState<OpenMenuState | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [columnPath, setColumnPath] = useState<string[]>([]);
 
+  const computeMenuCoords = (
+    rect: { left: number; right: number; top: number; bottom: number },
+    menuW: number,
+    menuH: number
+  ) => {
+    const pad = 10;
+    const gap = 6;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const left = Math.max(pad, Math.min(rect.right - menuW, vw - menuW - pad));
+    const fitsBelow = rect.bottom + gap + menuH <= vh - pad;
+    const top = fitsBelow
+      ? rect.bottom + gap
+      : Math.max(pad, Math.min(rect.top - menuH - gap, vh - menuH - pad));
+    return { left, top };
+  };
+
+  const toggleItemMenu = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    type: 'folder' | 'file',
+    id: string
+  ) => {
+    e.stopPropagation();
+    const key = `${type === 'folder' ? 'fld' : 'fil'}-${id}`;
+    if (openMenu?.key === key) {
+      setOpenMenu(null);
+      return;
+    }
+    const r = e.currentTarget.getBoundingClientRect();
+    const triggerRect = { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+    const estH = isTrash ? 104 : type === 'folder' ? 196 : 268;
+    const { left, top } = computeMenuCoords(triggerRect, 224, estH);
+    setOpenMenu({ key, type, id, left, top, triggerRect });
+  };
+
+  useLayoutEffect(() => {
+    if (!openMenu || !menuRef.current) return;
+    const el = menuRef.current;
+    const { left, top } = computeMenuCoords(
+      openMenu.triggerRect,
+      el.offsetWidth || 224,
+      el.offsetHeight || 200
+    );
+    if (Math.abs(left - openMenu.left) > 1 || Math.abs(top - openMenu.top) > 1) {
+      setOpenMenu((prev) => (prev && prev.key === openMenu.key ? { ...prev, left, top } : prev));
+    }
+  }, [openMenu]);
+
   useEffect(() => {
-    if (!openMenuKey) return;
-    const close = () => setOpenMenuKey(null);
-    window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
-  }, [openMenuKey]);
+    if (!openMenu) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      if (!target) return;
+      if (menuRef.current && menuRef.current.contains(target)) return;
+      if (target.closest(`[data-menu-trigger="${openMenu.key}"]`)) return;
+      setOpenMenu(null);
+    };
+    const close = () => setOpenMenu(null);
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [openMenu]);
 
   const folderCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -201,65 +317,90 @@ export const FileViews: React.FC<FileViewsProps> = ({
   const displayName = (file: CloudFile) =>
     showExtensions ? file.name : stripExtension(file.name);
 
-  const renderFolderMenu = (folder: CloudFolder) => {
-    const key = `fld-${folder.id}`;
-    if (openMenuKey !== key) return null;
-    return (
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="absolute right-2 top-11 z-30 w-52 rounded-xl py-1.5 shadow-xl animate-fade-in"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          border: '1px solid var(--border-color)',
-        }}
-      >
-        {isTrash ? (
-          <>
-            <MenuBtn icon={RotateCcw} label="Restaurar pasta" onClick={() => { setOpenMenuKey(null); onRestoreFolder(folder); }} />
-            <MenuBtn icon={Trash2} label="Excluir definitivamente" danger onClick={() => { setOpenMenuKey(null); onDeleteFolderForever(folder); }} />
-          </>
-        ) : (
-          <>
-            <MenuBtn icon={Palette} label="Personalizar cor e ícone" onClick={() => { setOpenMenuKey(null); onEditFolder(folder); }} />
-            <MenuBtn icon={Star} label={folder.starred ? 'Remover favorito' : 'Favoritar'} onClick={() => { setOpenMenuKey(null); onToggleStarFolder(folder); }} />
-            <MenuBtn icon={FolderInput} label="Mover pasta" onClick={() => { setOpenMenuKey(null); onMoveFolder(folder); }} />
-            <div className="my-1 h-px" style={{ backgroundColor: 'var(--border-color)' }} />
-            <MenuBtn icon={Trash2} label="Mover para lixeira" danger onClick={() => { setOpenMenuKey(null); onTrashFolder(folder); }} />
-          </>
-        )}
-      </div>
-    );
+  const fileMetaLine = (file: CloudFile) => {
+    const parts: string[] = [];
+    if (showFileSize) parts.push(formatBytes(file.sizeBytes));
+    if (showFileDate) parts.push(formatRelativePtBr(file.updatedAt));
+    if (file.starred) parts.push('★');
+    return parts.join(' · ');
   };
 
-  const renderFileMenu = (file: CloudFile) => {
-    const key = `fil-${file.id}`;
-    if (openMenuKey !== key) return null;
-    return (
+  const renderActiveMenuPortal = () => {
+    if (!openMenu || typeof document === 'undefined') return null;
+    const folder =
+      openMenu.type === 'folder'
+        ? folders.find((f) => f.id === openMenu.id) || allFolders.find((f) => f.id === openMenu.id)
+        : null;
+    const file =
+      openMenu.type === 'file'
+        ? files.find((f) => f.id === openMenu.id) || allFiles.find((f) => f.id === openMenu.id)
+        : null;
+    if (openMenu.type === 'folder' && !folder) return null;
+    if (openMenu.type === 'file' && !file) return null;
+
+    const title = folder ? folder.name : file ? file.name : '';
+
+    return createPortal(
       <div
+        ref={menuRef}
+        role="menu"
+        aria-label={`Opções de ${title}`}
         onClick={(e) => e.stopPropagation()}
-        className="absolute right-2 top-11 z-30 w-52 rounded-xl py-1.5 shadow-xl animate-fade-in"
+        onContextMenu={(e) => e.preventDefault()}
+        className="fixed z-[90] w-56 rounded-2xl p-1.5 floating-popover animate-bubble-open select-none"
         style={{
+          left: `${openMenu.left}px`,
+          top: `${openMenu.top}px`,
           backgroundColor: 'var(--bg-surface)',
           border: '1px solid var(--border-color)',
+          boxShadow: '0 14px 36px -10px rgba(15, 23, 42, 0.24), 0 4px 12px -4px rgba(15, 23, 42, 0.1)',
         }}
       >
-        {isTrash ? (
-          <>
-            <MenuBtn icon={RotateCcw} label="Restaurar arquivo" onClick={() => { setOpenMenuKey(null); onRestoreFile(file); }} />
-            <MenuBtn icon={Trash2} label="Excluir definitivamente" danger onClick={() => { setOpenMenuKey(null); onDeleteFileForever(file); }} />
-          </>
-        ) : (
-          <>
-            <MenuBtn icon={Share2} label="Compartilhar e acessos" onClick={() => { setOpenMenuKey(null); onShareFile(file); }} />
-            <MenuBtn icon={Download} label="Baixar original" onClick={() => { setOpenMenuKey(null); onDownloadFile(file); }} />
-            <MenuBtn icon={Star} label={file.starred ? 'Remover favorito' : 'Favoritar'} onClick={() => { setOpenMenuKey(null); onToggleStarFile(file); }} />
-            <MenuBtn icon={Pencil} label="Renomear" onClick={() => { setOpenMenuKey(null); onRenameFile(file); }} />
-            <MenuBtn icon={FolderInput} label="Mover para pasta" onClick={() => { setOpenMenuKey(null); onMoveFile(file); }} />
-            <div className="my-1 h-px" style={{ backgroundColor: 'var(--border-color)' }} />
-            <MenuBtn icon={Trash2} label="Mover para lixeira" danger onClick={() => { setOpenMenuKey(null); onTrashFile(file); }} />
-          </>
-        )}
-      </div>
+        <div
+          className="px-2.5 pt-1 pb-1.5 mb-0.5 text-[11px] font-semibold truncate"
+          style={{
+            color: 'var(--text-muted)',
+            borderBottom: '1px solid var(--border-color)',
+          }}
+        >
+          {title}
+        </div>
+        <div className="space-y-0.5">
+          {folder &&
+            (isTrash ? (
+              <>
+                <MenuBtn icon={RotateCcw} label="Restaurar pasta" onClick={() => { setOpenMenu(null); onRestoreFolder(folder); }} />
+                <MenuBtn icon={Trash2} label="Excluir definitivamente" danger onClick={() => { setOpenMenu(null); onDeleteFolderForever(folder); }} />
+              </>
+            ) : (
+              <>
+                <MenuBtn icon={Palette} label="Personalizar cor e ícone" onClick={() => { setOpenMenu(null); onEditFolder(folder); }} />
+                <MenuBtn icon={Star} label={folder.starred ? 'Remover favorito' : 'Favoritar'} onClick={() => { setOpenMenu(null); onToggleStarFolder(folder); }} />
+                <MenuBtn icon={FolderInput} label="Mover pasta" onClick={() => { setOpenMenu(null); onMoveFolder(folder); }} />
+                <div className="my-1 h-px" style={{ backgroundColor: 'var(--border-color)' }} />
+                <MenuBtn icon={Trash2} label="Mover para lixeira" danger onClick={() => { setOpenMenu(null); onTrashFolder(folder); }} />
+              </>
+            ))}
+          {file &&
+            (isTrash ? (
+              <>
+                <MenuBtn icon={RotateCcw} label="Restaurar arquivo" onClick={() => { setOpenMenu(null); onRestoreFile(file); }} />
+                <MenuBtn icon={Trash2} label="Excluir definitivamente" danger onClick={() => { setOpenMenu(null); onDeleteFileForever(file); }} />
+              </>
+            ) : (
+              <>
+                <MenuBtn icon={Share2} label="Compartilhar e acessos" onClick={() => { setOpenMenu(null); onShareFile(file); }} />
+                <MenuBtn icon={Download} label="Baixar original" onClick={() => { setOpenMenu(null); onDownloadFile(file); }} />
+                <MenuBtn icon={Star} label={file.starred ? 'Remover favorito' : 'Favoritar'} onClick={() => { setOpenMenu(null); onToggleStarFile(file); }} />
+                <MenuBtn icon={Pencil} label="Renomear" onClick={() => { setOpenMenu(null); onRenameFile(file); }} />
+                <MenuBtn icon={FolderInput} label="Mover para pasta" onClick={() => { setOpenMenu(null); onMoveFile(file); }} />
+                <div className="my-1 h-px" style={{ backgroundColor: 'var(--border-color)' }} />
+                <MenuBtn icon={Trash2} label="Mover para lixeira" danger onClick={() => { setOpenMenu(null); onTrashFile(file); }} />
+              </>
+            ))}
+        </div>
+      </div>,
+      document.body
     );
   };
 
@@ -484,18 +625,16 @@ export const FileViews: React.FC<FileViewsProps> = ({
                   <button
                     type="button"
                     aria-label={`Opções de ${folder.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const key = `fld-${folder.id}`;
-                      setOpenMenuKey((k) => (k === key ? null : key));
-                    }}
+                    aria-haspopup="menu"
+                    aria-expanded={openMenu?.key === `fld-${folder.id}`}
+                    data-menu-trigger={`fld-${folder.id}`}
+                    onClick={(e) => toggleItemMenu(e, 'folder', folder.id)}
                     className="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-[var(--bg-subtle)]"
                     style={{ color: 'var(--text-secondary)' }}
                   >
                     <MoreHorizontal size={17} />
                   </button>
                 </div>
-                {renderFolderMenu(folder)}
               </div>
             );
           })}
@@ -574,22 +713,21 @@ export const FileViews: React.FC<FileViewsProps> = ({
                   <button
                     type="button"
                     aria-label={`Opções de ${file.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const key = `fil-${file.id}`;
-                      setOpenMenuKey((k) => (k === key ? null : key));
-                    }}
+                    aria-haspopup="menu"
+                    aria-expanded={openMenu?.key === `fil-${file.id}`}
+                    data-menu-trigger={`fil-${file.id}`}
+                    onClick={(e) => toggleItemMenu(e, 'file', file.id)}
                     className="w-10 h-10 rounded-lg flex items-center justify-center hover:bg-[var(--bg-subtle)]"
                     style={{ color: 'var(--text-secondary)' }}
                   >
                     <MoreHorizontal size={17} />
                   </button>
                 </div>
-                {renderFileMenu(file)}
               </div>
             );
           })}
         </div>
+        {renderActiveMenuPortal()}
       </div>
     );
   }
@@ -635,17 +773,15 @@ export const FileViews: React.FC<FileViewsProps> = ({
                 <button
                   type="button"
                   aria-label={`Opções de ${folder.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const key = `fld-${folder.id}`;
-                    setOpenMenuKey((k) => (k === key ? null : key));
-                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={openMenu?.key === `fld-${folder.id}`}
+                  data-menu-trigger={`fld-${folder.id}`}
+                  onClick={(e) => toggleItemMenu(e, 'folder', folder.id)}
                   className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--bg-hover)] shrink-0"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   <MoreHorizontal size={16} />
                 </button>
-                {renderFolderMenu(folder)}
               </div>
             ))}
           </div>
@@ -681,31 +817,37 @@ export const FileViews: React.FC<FileViewsProps> = ({
                 <button
                   type="button"
                   aria-label={`Opções de ${file.name}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const key = `fil-${file.id}`;
-                    setOpenMenuKey((k) => (k === key ? null : key));
-                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={openMenu?.key === `fil-${file.id}`}
+                  data-menu-trigger={`fil-${file.id}`}
+                  onClick={(e) => toggleItemMenu(e, 'file', file.id)}
                   className="absolute top-3 right-3 w-9 h-9 rounded-xl bg-black/50 text-white flex items-center justify-center backdrop-blur-sm hover:bg-black/70"
                 >
                   <MoreHorizontal size={17} />
                 </button>
-                {renderFileMenu(file)}
               </div>
             ))}
           </div>
         )}
+        {renderActiveMenuPortal()}
       </div>
     );
   }
 
   /* === 5. GRID COMPACT, 6. GRID STANDARD, 7. GRID LARGE === */
-  const folderGridCls =
+  const effectiveFolderSize =
     viewMode === 'grid-compact'
-      ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-3'
+      ? 'compact'
       : viewMode === 'grid-large'
-      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5'
-      : 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-4';
+      ? 'large'
+      : folderSize;
+
+  const folderGridCls =
+    effectiveFolderSize === 'compact'
+      ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5'
+      : effectiveFolderSize === 'large'
+      ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4'
+      : 'grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3.5';
 
   const fileGridCls =
     viewMode === 'grid-compact'
@@ -715,16 +857,18 @@ export const FileViews: React.FC<FileViewsProps> = ({
       : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4';
 
   const thumbAspect =
-    viewMode === 'grid-compact'
+    fileThumbRatio === 'square'
       ? 'aspect-square'
-      : viewMode === 'grid-large'
-      ? 'aspect-[4/3]'
+      : fileThumbRatio === 'compact'
+      ? 'aspect-[16/9]'
+      : viewMode === 'grid-compact'
+      ? 'aspect-square'
       : 'aspect-[4/3]';
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {folders.length > 0 && (
-        <section className="space-y-3">
+        <section className="space-y-2.5">
           <h3 className="text-xs font-semibold tracking-wide px-0.5" style={{ color: 'var(--text-muted)' }}>
             Pastas ({folders.length})
           </h3>
@@ -743,8 +887,8 @@ export const FileViews: React.FC<FileViewsProps> = ({
                       onOpenFolder(folder);
                     }
                   }}
-                  className={`relative surface-card transition-all duration-150 hover:border-[var(--border-strong)] group cursor-pointer ${
-                    viewMode === 'grid-compact' ? 'p-3' : viewMode === 'grid-large' ? 'p-5' : 'p-4'
+                  className={`relative surface-card cv-item transition-colors duration-150 hover:border-[var(--border-strong)] group cursor-pointer ${
+                    effectiveFolderSize === 'compact' ? 'p-2.5' : effectiveFolderSize === 'large' ? 'p-5' : 'p-3.5'
                   }`}
                   style={{
                     borderColor:
@@ -757,36 +901,40 @@ export const FileViews: React.FC<FileViewsProps> = ({
                     type="button"
                     onClick={() => onOpenFolder(folder)}
                     className={`w-full text-left flex ${
-                      viewMode === 'grid-large'
-                        ? 'flex-col items-start gap-4'
-                        : viewMode === 'grid-compact'
-                        ? 'flex-col sm:flex-row items-start sm:items-center gap-2.5'
-                        : 'flex-col sm:flex-row items-start sm:items-center gap-3 sm:gap-3.5'
+                      effectiveFolderSize === 'large'
+                        ? 'flex-col items-start gap-3.5'
+                        : effectiveFolderSize === 'compact'
+                        ? 'flex-col sm:flex-row items-start sm:items-center gap-2'
+                        : 'flex-col sm:flex-row items-start sm:items-center gap-3'
                     }`}
                   >
                     <FolderGlyph
                       color={folder.color}
                       iconName={folder.iconName}
                       iconColor={folder.iconColor}
-                      size={viewMode === 'grid-compact' ? 'sm' : viewMode === 'grid-large' ? 'lg' : 'md'}
+                      size={effectiveFolderSize === 'compact' ? 'sm' : effectiveFolderSize === 'large' ? 'lg' : 'md'}
                       folderStyle={folderStyle}
                     />
                     <div className="min-w-0 flex-1 w-full sm:pr-7">
-                      <p className="text-sm font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                      <p className={`${effectiveFolderSize === 'compact' ? 'text-xs' : 'text-sm'} font-semibold truncate`} style={{ color: 'var(--text-primary)' }}>
                         {folder.name}
                       </p>
-                      <p className="text-xs mt-1 tabular-nums truncate flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                        <span>
-                          {(() => {
-                            const count = folderCounts.get(folder.id) || 0;
-                            return count === 1 ? '1 item' : `${count} itens`;
-                          })()}
-                        </span>
-                        {folder.starred && (
-                          <Star size={11} className="fill-amber-400 text-amber-400 shrink-0" aria-label="Favorita" />
-                        )}
-                      </p>
-                      {viewMode === 'grid-large' && folder.description && (
+                      {(showFolderCounts || (showFolderStar && folder.starred)) && (
+                        <p className="text-[11px] mt-0.5 tabular-nums truncate flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+                          {showFolderCounts && (
+                            <span>
+                              {(() => {
+                                const count = folderCounts.get(folder.id) || 0;
+                                return count === 1 ? '1 item' : `${count} itens`;
+                              })()}
+                            </span>
+                          )}
+                          {showFolderStar && folder.starred && (
+                            <Star size={11} className="fill-amber-400 text-amber-400 shrink-0" aria-label="Favorita" />
+                          )}
+                        </p>
+                      )}
+                      {effectiveFolderSize === 'large' && folder.description && (
                         <p className="text-xs mt-1.5 line-clamp-2" style={{ color: 'var(--text-secondary)' }}>
                           {folder.description}
                         </p>
@@ -797,17 +945,15 @@ export const FileViews: React.FC<FileViewsProps> = ({
                   <button
                     type="button"
                     aria-label={`Opções de ${folder.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const key = `fld-${folder.id}`;
-                      setOpenMenuKey((k) => (k === key ? null : key));
-                    }}
-                    className="absolute top-3 right-2.5 w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition-colors"
+                    aria-haspopup="menu"
+                    aria-expanded={openMenu?.key === `fld-${folder.id}`}
+                    data-menu-trigger={`fld-${folder.id}`}
+                    onClick={(e) => toggleItemMenu(e, 'folder', folder.id)}
+                    className="absolute top-2.5 right-2 w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--bg-hover)] transition-colors"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     <MoreHorizontal size={16} />
                   </button>
-                  {renderFolderMenu(folder)}
                 </div>
               );
             })}
@@ -816,13 +962,14 @@ export const FileViews: React.FC<FileViewsProps> = ({
       )}
 
       {files.length > 0 && (
-        <section className="space-y-3">
+        <section className="space-y-2.5">
           <h3 className="text-xs font-semibold tracking-wide px-0.5" style={{ color: 'var(--text-muted)' }}>
             Arquivos ({files.length})
           </h3>
           <div className={`grid ${fileGridCls}`}>
             {files.map((file) => {
               const selected = selectedFileIds.has(file.id);
+              const meta = fileMetaLine(file);
               return (
                 <div
                   key={file.id}
@@ -835,7 +982,7 @@ export const FileViews: React.FC<FileViewsProps> = ({
                       onOpenFile(file);
                     }
                   }}
-                  className="relative surface-card overflow-visible flex flex-col transition-all duration-150 hover:border-[var(--border-strong)] group cursor-pointer"
+                  className="relative surface-card cv-item overflow-visible flex flex-col transition-colors duration-150 hover:border-[var(--border-strong)] group cursor-pointer"
                   style={{
                     borderColor: selected ? 'var(--accent)' : 'var(--border-color)',
                     backgroundColor: selected ? 'var(--accent-soft)' : 'var(--bg-surface)',
@@ -844,10 +991,17 @@ export const FileViews: React.FC<FileViewsProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenFile(file)}
-                    className={`w-full ${thumbAspect} overflow-hidden rounded-t-[17px] block`}
+                    className={`w-full ${thumbAspect} overflow-hidden rounded-t-[calc(var(--radius-card)-1px)] block relative`}
                     style={{ backgroundColor: 'var(--bg-subtle)' }}
                   >
                     <FileThumbnail file={file} />
+                    {showFileCategoryBadge && (
+                      <span
+                        className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-black/65 text-white backdrop-blur-[2px]"
+                      >
+                        {CATEGORY_LABELS[file.category]}
+                      </span>
+                    )}
                   </button>
 
                   {/* Select checkbox — clean on mobile photos unless selected or hovered */}
@@ -855,7 +1009,7 @@ export const FileViews: React.FC<FileViewsProps> = ({
                     type="button"
                     aria-label={selected ? `Desselecionar ${file.name}` : `Selecionar ${file.name}`}
                     onClick={() => onToggleSelectFile(file.id)}
-                    className={`absolute top-2.5 left-2.5 w-7 h-7 rounded-full flex items-center justify-center transition-opacity border ${
+                    className={`absolute top-2 left-2 w-7 h-7 rounded-full flex items-center justify-center transition-opacity border ${
                       selected
                         ? 'opacity-100 btn-accent border-transparent'
                         : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 bg-white/90 dark:bg-slate-900/90 border-black/15 dark:border-white/20 text-transparent'
@@ -868,12 +1022,11 @@ export const FileViews: React.FC<FileViewsProps> = ({
                   <button
                     type="button"
                     aria-label={`Opções de ${file.name}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const key = `fil-${file.id}`;
-                      setOpenMenuKey((k) => (k === key ? null : key));
-                    }}
-                    className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center bg-white/92 dark:bg-slate-900/88 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 shadow-sm transition-colors"
+                    aria-haspopup="menu"
+                    aria-expanded={openMenu?.key === `fil-${file.id}`}
+                    data-menu-trigger={`fil-${file.id}`}
+                    onClick={(e) => toggleItemMenu(e, 'file', file.id)}
+                    className="absolute top-2 right-2 w-8 h-8 rounded-full flex items-center justify-center bg-white/92 dark:bg-slate-900/88 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 shadow-sm transition-colors"
                   >
                     <MoreHorizontal size={15} />
                   </button>
@@ -883,35 +1036,44 @@ export const FileViews: React.FC<FileViewsProps> = ({
                     type="button"
                     onClick={() => onOpenFile(file)}
                     className={`w-full text-left flex-1 ${
-                      viewMode === 'grid-compact' ? 'p-2.5' : 'p-3.5'
+                      viewMode === 'grid-compact' ? 'p-2.5' : 'p-3'
                     }`}
                   >
-                    <p
-                      className={`${
-                        viewMode === 'grid-compact' ? 'text-xs' : 'text-sm'
-                      } font-semibold truncate`}
-                      style={{ color: 'var(--text-primary)' }}
-                    >
-                      {displayName(file)}
-                    </p>
-                    <p className="text-[11px] mt-1 tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
-                      {formatBytes(file.sizeBytes)} · {formatRelativePtBr(file.updatedAt)}
-                      {file.starred ? ' · ★' : ''}
-                    </p>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <p
+                        className={`${
+                          viewMode === 'grid-compact' ? 'text-xs' : 'text-sm'
+                        } font-semibold truncate flex-1`}
+                        style={{ color: 'var(--text-primary)' }}
+                      >
+                        {displayName(file)}
+                      </p>
+                      {showCodeIntegrityBadge && (
+                        <ShieldCheck
+                          size={13}
+                          className="text-emerald-600 dark:text-emerald-400 shrink-0"
+                          aria-label="Integridade verificada"
+                        />
+                      )}
+                    </div>
+                    {meta && (
+                      <p className="text-[11px] mt-0.5 tabular-nums truncate" style={{ color: 'var(--text-muted)' }}>
+                        {meta}
+                      </p>
+                    )}
                     {viewMode === 'grid-large' && file.description && (
                       <p className="text-xs mt-1.5 line-clamp-2" style={{ color: 'var(--text-secondary)' }}>
                         {file.description}
                       </p>
                     )}
                   </button>
-
-                  {renderFileMenu(file)}
                 </div>
               );
             })}
           </div>
         </section>
       )}
+      {renderActiveMenuPortal()}
     </div>
   );
 };
@@ -924,13 +1086,14 @@ const MenuBtn: React.FC<{
 }> = ({ icon: Icon, label, danger, onClick }) => (
   <button
     type="button"
+    role="menuitem"
     onClick={onClick}
-    className={`w-full px-3.5 py-2.5 text-sm flex items-center gap-2.5 text-left transition-colors hover:bg-[var(--bg-hover)] ${
+    className={`w-full h-9 px-2.5 rounded-xl text-[13px] font-medium flex items-center gap-2.5 text-left transition-colors hover:bg-[var(--bg-hover)] cursor-pointer ${
       danger ? 'text-red-600 dark:text-red-400' : ''
     }`}
     style={danger ? undefined : { color: 'var(--text-primary)' }}
   >
-    <Icon size={16} />
+    <Icon size={15} />
     <span className="truncate">{label}</span>
   </button>
 );

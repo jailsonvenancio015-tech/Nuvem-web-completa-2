@@ -188,7 +188,7 @@ export const SharedLinksView: React.FC<{
   );
 };
 
-/* ================= ACCESS AUDIT LOG VIEW ================= */
+/* ================= ACCESS AUDIT LOG VIEW (COMPACT PC & MOBILE) ================= */
 export const ActivityAuditView: React.FC<{
   logs: ShareAccessLog[];
   summary: CloudStorageSummary;
@@ -211,59 +211,64 @@ export const ActivityAuditView: React.FC<{
   }, [logs, query, actionFilter]);
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
-          Registro de acessos
-        </h2>
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          Histórico completo de quem visualizou ou baixou seus links, com data, horário e dispositivo.
-        </p>
+    <div className="space-y-3">
+      {/* Compact Header + Inline KPI Strip */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-bold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+            Acessos
+          </h2>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Quem visualizou ou baixou seus links, com aparelho e horário.
+          </p>
+        </div>
+
+        <div
+          className="grid grid-cols-3 divide-x surface-card shrink-0"
+          style={{ borderColor: 'var(--border-color)' }}
+        >
+          <div className="px-3 py-1.5 text-center">
+            <p className="text-[10px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+              Links
+            </p>
+            <p className="text-sm sm:text-base font-bold font-mono tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {summary.shareCount}
+            </p>
+          </div>
+          <div className="px-3 py-1.5 text-center" style={{ borderColor: 'var(--border-color)' }}>
+            <p className="text-[10px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+              Vis.
+            </p>
+            <p className="text-sm sm:text-base font-bold font-mono tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {summary.totalViews}
+            </p>
+          </div>
+          <div className="px-3 py-1.5 text-center" style={{ borderColor: 'var(--border-color)' }}>
+            <p className="text-[10px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>
+              Down.
+            </p>
+            <p className="text-sm sm:text-base font-bold font-mono tabular-nums" style={{ color: 'var(--text-primary)' }}>
+              {summary.totalDownloads}
+            </p>
+          </div>
+        </div>
       </div>
 
-      {/* Summary metrics */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="surface-card p-4">
-          <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-            Links ativos
-          </p>
-          <p className="text-2xl font-bold font-mono tabular-nums mt-1" style={{ color: 'var(--text-primary)' }}>
-            {summary.shareCount}
-          </p>
-        </div>
-        <div className="surface-card p-4">
-          <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-            Visualizações
-          </p>
-          <p className="text-2xl font-bold font-mono tabular-nums mt-1" style={{ color: 'var(--text-primary)' }}>
-            {summary.totalViews}
-          </p>
-        </div>
-        <div className="surface-card p-4">
-          <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-            Downloads
-          </p>
-          <p className="text-2xl font-bold font-mono tabular-nums mt-1" style={{ color: 'var(--text-primary)' }}>
-            {summary.totalDownloads}
-          </p>
-        </div>
-      </div>
-
-      {/* Filter toolbar */}
-      <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center justify-between">
-        <div className="relative flex-1 max-w-sm">
+      {/* Compact Single-Row Filter Toolbar */}
+      <div className="flex flex-col sm:flex-row gap-2 sm:items-center justify-between">
+        <div className="relative flex-1 sm:max-w-xs">
           <Search
-            size={16}
-            className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            size={14}
+            className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
             style={{ color: 'var(--text-muted)' }}
           />
           <input
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por pessoa, arquivo ou aparelho..."
+            placeholder="Filtrar pessoa, arquivo ou aparelho..."
             aria-label="Filtrar registros de acesso"
-            className="w-full h-10 pl-10 pr-3.5 rounded-xl text-sm outline-none"
+            className="w-full h-9 pl-8.5 pr-3 rounded-[var(--radius-ctrl)] text-xs outline-none"
             style={{
               backgroundColor: 'var(--bg-surface)',
               border: '1px solid var(--border-color)',
@@ -271,75 +276,89 @@ export const ActivityAuditView: React.FC<{
             }}
           />
         </div>
-        <div className="flex items-center gap-1 p-1 rounded-xl self-start" style={{ backgroundColor: 'var(--bg-subtle)' }}>
-          {[
-            { id: 'all', label: 'Todos' },
-            { id: 'view', label: 'Visualizações' },
-            { id: 'download', label: 'Downloads' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActionFilter(tab.id as typeof actionFilter)}
-              className={`px-3 h-8 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
-                actionFilter === tab.id
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
-                  : 'text-[var(--text-muted)]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+
+        <div className="flex items-center justify-between sm:justify-end gap-2">
+          <span className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            {filtered.length} {filtered.length === 1 ? 'registro' : 'registros'}
+          </span>
+          <div
+            className="flex items-center gap-0.5 p-0.5 rounded-[var(--radius-ctrl)]"
+            style={{ backgroundColor: 'var(--bg-subtle)' }}
+          >
+            {[
+              { id: 'all', label: 'Todos' },
+              { id: 'view', label: 'Vis.' },
+              { id: 'download', label: 'Down.' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActionFilter(tab.id as typeof actionFilter)}
+                className={`px-2.5 h-7 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                  actionFilter === tab.id
+                    ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="surface-card p-10 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+        <div className="surface-card p-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
           Nenhum acesso registrado para este filtro.
         </div>
       ) : (
-        <div className="surface-card overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[600px]">
+        <div className="surface-card overflow-hidden">
+          {/* Desktop Compact Dense Table */}
+          <table className="hidden md:table w-full text-left border-collapse">
             <thead>
               <tr
-                className="text-xs font-semibold"
+                className="text-[11px] font-semibold uppercase tracking-wide"
                 style={{ color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' }}
               >
-                <th className="py-3 px-4">Quem acessou</th>
-                <th className="py-3 px-4">Arquivo</th>
-                <th className="py-3 px-4">Ação</th>
-                <th className="py-3 px-4">Dispositivo</th>
-                <th className="py-3 px-4 text-right">Data e horário</th>
+                <th className="py-2 px-3">Pessoa</th>
+                <th className="py-2 px-3">Arquivo</th>
+                <th className="py-2 px-3 w-24">Ação</th>
+                <th className="py-2 px-3 w-36">Dispositivo</th>
+                <th className="py-2 px-3 w-36 text-right">Data / hora</th>
               </tr>
             </thead>
-            <tbody className="divide-y text-sm" style={{ borderColor: 'var(--border-color)' }}>
+            <tbody className="divide-y text-xs" style={{ borderColor: 'var(--border-color)' }}>
               {filtered.map((log) => (
                 <tr key={log.id} className="hover:bg-[var(--bg-hover)] transition-colors">
-                  <td className="py-3 px-4">
-                    <p className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                  <td className="py-2 px-3 max-w-[180px]">
+                    <p className="font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
                       {log.viewerName}
                     </p>
                     {log.viewerEmail && (
-                      <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      <p className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                         {log.viewerEmail}
                       </p>
                     )}
                   </td>
-                  <td className="py-3 px-4 max-w-[200px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                  <td className="py-2 px-3 max-w-[240px] truncate" style={{ color: 'var(--text-secondary)' }}>
                     {log.fileName}
                   </td>
-                  <td className="py-3 px-4 text-xs font-medium whitespace-nowrap">
+                  <td className="py-2 px-3 text-[11px] font-semibold whitespace-nowrap">
                     {log.action === 'download' ? (
-                      <span className="text-emerald-700 dark:text-emerald-400">Baixou</span>
+                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                        <Download size={12} /> Baixou
+                      </span>
                     ) : (
-                      <span className="text-sky-700 dark:text-sky-400">Visualizou</span>
+                      <span className="inline-flex items-center gap-1 text-sky-700 dark:text-sky-400">
+                        <Eye size={12} /> Viu
+                      </span>
                     )}
                   </td>
-                  <td className="py-3 px-4 text-xs whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                  <td className="py-2 px-3 text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                     {log.deviceLabel}
                   </td>
                   <td
-                    className="py-3 px-4 text-xs font-mono tabular-nums text-right whitespace-nowrap"
+                    className="py-2 px-3 text-[11px] font-mono tabular-nums text-right whitespace-nowrap"
                     style={{ color: 'var(--text-secondary)' }}
                   >
                     {formatDateTimePtBr(log.accessedAt)}
@@ -348,6 +367,36 @@ export const ActivityAuditView: React.FC<{
               ))}
             </tbody>
           </table>
+
+          {/* Mobile Compact Zero-Overflow List */}
+          <div className="md:hidden divide-y" style={{ borderColor: 'var(--border-color)' }}>
+            {filtered.map((log) => (
+              <div key={log.id} className="px-3 py-2.5 space-y-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                    {log.viewerName}
+                  </p>
+                  <span
+                    className={`text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 ${
+                      log.action === 'download'
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-sky-700 dark:text-sky-400'
+                    }`}
+                  >
+                    {log.action === 'download' ? <Download size={11} /> : <Eye size={11} />}
+                    {log.action === 'download' ? 'Baixou' : 'Viu'}
+                  </span>
+                </div>
+                <p className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
+                  {log.fileName}
+                </p>
+                <div className="flex items-center justify-between gap-2 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                  <span className="truncate">{log.deviceLabel}</span>
+                  <span className="font-mono tabular-nums shrink-0">{formatDateTimePtBr(log.accessedAt)}</span>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

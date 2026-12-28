@@ -32,8 +32,12 @@ export type CloudSortDirection = 'asc' | 'desc';
 
 export type ThemeMode = 'light' | 'dark' | 'amoled' | 'system';
 export type UiDensity = 'compact' | 'standard' | 'comfortable';
-export type FontChoice = 'jakarta' | 'dm';
+export type FontChoice = 'jakarta' | 'dm' | 'mono' | 'system';
 export type FolderCardStyle = 'tinted' | 'solid' | 'minimal';
+export type FolderSize = 'compact' | 'standard' | 'large';
+export type CornerStyle = 'sharp' | 'soft' | 'rounded';
+export type SurfaceStyle = 'clean' | 'dots' | 'grid' | 'gradient';
+export type FileThumbRatio = 'landscape' | 'square' | 'compact';
 export type ShareAccessLevel = 'view' | 'download';
 export type SharePageStyle = 'minimal' | 'card' | 'immersive';
 
@@ -42,11 +46,22 @@ export interface UserPreferences {
   accentColor: string;
   density: UiDensity;
   fontChoice: FontChoice;
+  cornerStyle: CornerStyle;
+  surfaceStyle: SurfaceStyle;
+  glassEffects: boolean;
+  reducedMotion: boolean;
   folderStyle: FolderCardStyle;
+  folderSize: FolderSize;
+  showFolderCounts: boolean;
+  showFolderStar: boolean;
   defaultViewMode: CloudViewMode;
   defaultSortField: CloudSortField;
   defaultSortDirection: CloudSortDirection;
+  fileThumbRatio: FileThumbRatio;
   showFileExtensions: boolean;
+  showFileDate: boolean;
+  showFileSize: boolean;
+  showFileCategoryBadge: boolean;
   showCodeIntegrityBadge: boolean;
   compactSidebar: boolean;
   confirmBeforeDelete: boolean;

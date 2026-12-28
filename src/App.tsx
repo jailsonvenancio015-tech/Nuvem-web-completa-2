@@ -59,6 +59,7 @@ import type {
 import {
   buildBreadcrumbs,
   collectDescendantFolderIds,
+  contrastTextForHex,
   filterAndSortItems,
   formatBytes,
   VIEW_MODE_OPTIONS,
@@ -152,7 +153,7 @@ export default function App() {
   const [overview, setOverview] = useState<CloudOverviewPayload | null>(null);
 
   const [section, setSection] = useState<CloudSection>('drive');
-  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('profile');
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('customize');
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<CloudViewMode>('grid-standard');
   const [sortField, setSortField] = useState<CloudSortField>('updatedAt');
@@ -447,21 +448,39 @@ export default function App() {
     overview,
   ]);
 
-  // Apply theme, accent, density, font to <html>
+  // Apply theme, accent, contrast, density, font, radius, surface, glass & motion to <html>
   useEffect(() => {
     const root = document.documentElement;
     const prefs = user?.preferences;
     const theme = prefs?.theme || 'light';
-    const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-    const useDark = theme === 'dark' || theme === 'amoled' || (theme === 'system' && systemDark);
-    root.classList.toggle('dark', useDark);
-    root.classList.toggle('amoled', theme === 'amoled');
+
+    const applyTheme = () => {
+      const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+      const useDark = theme === 'dark' || theme === 'amoled' || (theme === 'system' && systemDark);
+      root.classList.toggle('dark', useDark);
+      root.classList.toggle('amoled', theme === 'amoled');
+    };
+    applyTheme();
+
     root.setAttribute('data-density', prefs?.density || 'standard');
     root.setAttribute('data-font', prefs?.fontChoice || 'jakarta');
+    root.setAttribute('data-radius', prefs?.cornerStyle || 'rounded');
+    root.setAttribute('data-surface', prefs?.surfaceStyle || 'clean');
+    root.setAttribute('data-glass', prefs?.glassEffects === false ? 'off' : 'on');
+    root.setAttribute('data-motion', prefs?.reducedMotion ? 'reduced' : 'smooth');
+
     const accent = prefs?.accentColor || '#2563EB';
     root.style.setProperty('--accent', accent);
-    root.style.setProperty('--accent-hover', accent);
-    root.style.setProperty('--accent-soft', `${accent}18`);
+    root.style.setProperty('--accent-hover', `color-mix(in srgb, ${accent} 86%, #000000)`);
+    root.style.setProperty('--accent-soft', `${accent}1A`);
+    root.style.setProperty('--accent-ink', contrastTextForHex(accent));
+
+    if (theme === 'system' && window.matchMedia) {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      mq.addEventListener?.('change', applyTheme);
+      return () => mq.removeEventListener?.('change', applyTheme);
+    }
+    return undefined;
   }, [user?.preferences]);
 
   const refreshOverview = useCallback(async () => {
@@ -1358,7 +1377,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setSettingsInitialTab('profile');
+                    setSettingsInitialTab('customize');
                     setSection('settings');
                     clearSelection();
                     setShowMenuBubble(false);
@@ -1372,7 +1391,7 @@ export default function App() {
                   }}
                 >
                   <Settings size={16} />
-                  <span>Configurações</span>
+                  <span>Personalizar e ajustes</span>
                 </button>
 
                 <div className="flex items-center gap-1.5">
@@ -1876,7 +1895,15 @@ export default function App() {
                   allFiles={allFiles}
                   currentFolderId={currentFolderId}
                   folderStyle={prefs.folderStyle}
+                  folderSize={prefs.folderSize}
+                  showFolderCounts={prefs.showFolderCounts}
+                  showFolderStar={prefs.showFolderStar}
+                  fileThumbRatio={prefs.fileThumbRatio}
                   showExtensions={prefs.showFileExtensions}
+                  showFileDate={prefs.showFileDate}
+                  showFileSize={prefs.showFileSize}
+                  showFileCategoryBadge={prefs.showFileCategoryBadge}
+                  showCodeIntegrityBadge={prefs.showCodeIntegrityBadge}
                   isTrash={section === 'trash'}
                   selectedFolderIds={selectedFolderIds}
                   selectedFileIds={selectedFileIds}

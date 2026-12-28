@@ -17,11 +17,22 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   accentColor: '#2563EB',
   density: 'standard',
   fontChoice: 'jakarta',
+  cornerStyle: 'rounded',
+  surfaceStyle: 'clean',
+  glassEffects: true,
+  reducedMotion: false,
   folderStyle: 'tinted',
+  folderSize: 'standard',
+  showFolderCounts: true,
+  showFolderStar: true,
   defaultViewMode: 'grid-standard',
   defaultSortField: 'updatedAt',
   defaultSortDirection: 'desc',
+  fileThumbRatio: 'landscape',
   showFileExtensions: true,
+  showFileDate: true,
+  showFileSize: true,
+  showFileCategoryBadge: false,
   showCodeIntegrityBadge: true,
   compactSidebar: false,
   confirmBeforeDelete: true,
@@ -32,6 +43,126 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   defaultRequireVisitorName: true,
   defaultShareWelcome: 'Arquivo enviado com segurança pela minha nuvem privada.',
 };
+
+export interface PlatformThemePreset {
+  id: string;
+  name: string;
+  subtitle: string;
+  swatch: string;
+  bgPreview: string;
+  patch: Partial<UserPreferences>;
+}
+
+export const PLATFORM_THEME_PRESETS: PlatformThemePreset[] = [
+  {
+    id: 'safira-clean',
+    name: 'Safira Limpo',
+    subtitle: 'Claro e equilibrado',
+    swatch: '#2563EB',
+    bgPreview: '#F7F8FA',
+    patch: {
+      theme: 'light',
+      accentColor: '#2563EB',
+      fontChoice: 'jakarta',
+      cornerStyle: 'rounded',
+      surfaceStyle: 'clean',
+      glassEffects: true,
+      reducedMotion: false,
+      folderStyle: 'tinted',
+      density: 'standard',
+    },
+  },
+  {
+    id: 'grafite-pro',
+    name: 'Grafite Pro',
+    subtitle: 'Escuro preciso',
+    swatch: '#0EA5E9',
+    bgPreview: '#0B0F17',
+    patch: {
+      theme: 'dark',
+      accentColor: '#0EA5E9',
+      fontChoice: 'jakarta',
+      cornerStyle: 'soft',
+      surfaceStyle: 'grid',
+      glassEffects: true,
+      reducedMotion: false,
+      folderStyle: 'solid',
+      density: 'standard',
+    },
+  },
+  {
+    id: 'amoled-turbo',
+    name: 'AMOLED Turbo',
+    subtitle: 'Máxima velocidade',
+    swatch: '#10B981',
+    bgPreview: '#000000',
+    patch: {
+      theme: 'amoled',
+      accentColor: '#10B981',
+      fontChoice: 'system',
+      cornerStyle: 'soft',
+      surfaceStyle: 'clean',
+      glassEffects: false,
+      reducedMotion: true,
+      folderStyle: 'minimal',
+      density: 'compact',
+    },
+  },
+  {
+    id: 'editorial-warm',
+    name: 'Editorial',
+    subtitle: 'Claro com textura',
+    swatch: '#D97706',
+    bgPreview: '#FAF8F5',
+    patch: {
+      theme: 'light',
+      accentColor: '#D97706',
+      fontChoice: 'dm',
+      cornerStyle: 'sharp',
+      surfaceStyle: 'dots',
+      glassEffects: true,
+      reducedMotion: false,
+      folderStyle: 'minimal',
+      density: 'comfortable',
+    },
+  },
+  {
+    id: 'dev-mono',
+    name: 'Dev Mono',
+    subtitle: 'Estilo terminal',
+    swatch: '#7C3AED',
+    bgPreview: '#0B0F17',
+    patch: {
+      theme: 'dark',
+      accentColor: '#7C3AED',
+      fontChoice: 'mono',
+      cornerStyle: 'sharp',
+      surfaceStyle: 'grid',
+      glassEffects: false,
+      reducedMotion: false,
+      folderStyle: 'tinted',
+      density: 'compact',
+    },
+  },
+  {
+    id: 'aurora-soft',
+    name: 'Aurora',
+    subtitle: 'Gradiente suave',
+    swatch: '#E11D48',
+    bgPreview: '#F9F5F7',
+    patch: {
+      theme: 'light',
+      accentColor: '#E11D48',
+      fontChoice: 'dm',
+      cornerStyle: 'rounded',
+      surfaceStyle: 'gradient',
+      glassEffects: true,
+      reducedMotion: false,
+      folderStyle: 'tinted',
+      density: 'standard',
+    },
+  },
+];
 
 export const SHARE_STYLE_OPTIONS: Array<{
   id: 'minimal' | 'card' | 'immersive';
@@ -57,9 +188,11 @@ export const ACCENT_PRESETS: Array<{ name: string; hex: string; hover: string }>
   { name: 'Índigo', hex: '#4F46E5', hover: '#4338CA' },
   { name: 'Esmeralda', hex: '#059669', hover: '#047857' },
   { name: 'Petróleo', hex: '#0891B2', hover: '#0E7490' },
+  { name: 'Céu', hex: '#0EA5E9', hover: '#0284C7' },
   { name: 'Âmbar', hex: '#D97706', hover: '#B45309' },
   { name: 'Coral', hex: '#E11D48', hover: '#BE123C' },
   { name: 'Violeta', hex: '#7C3AED', hover: '#6D28D9' },
+  { name: 'Rosa', hex: '#DB2777', hover: '#BE185D' },
   { name: 'Grafite', hex: '#1E293B', hover: '#0F172A' },
 ];
 
